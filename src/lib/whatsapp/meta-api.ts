@@ -1356,3 +1356,20 @@ export async function openMediaStream(args: DownloadMediaArgs): Promise<MediaStr
     contentLength: response.headers.has('content-encoding') ? null : declared,
   }
 }
+
+/** Send a published native Flow during the customer service window. */
+export async function sendNativeFlow(args: {
+  phoneNumberId: string; accessToken: string; to: string
+  flowId: string; token: string; body: string; cta: string
+}): Promise<MetaSendResult> {
+  return postMessage({
+    phoneNumberId: args.phoneNumberId, accessToken: args.accessToken, to: args.to,
+    type: 'interactive', payload: {
+      type: 'flow', body: { text: args.body },
+      action: { name: 'flow', parameters: {
+        flow_message_version: '3', flow_id: args.flowId,
+        flow_token: args.token, flow_cta: args.cta,
+      } },
+    },
+  })
+}
