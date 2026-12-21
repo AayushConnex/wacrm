@@ -1215,6 +1215,8 @@
         "message": "Message to customer",
         "button": "Button label",
         "window": "Free-form WhatsApp forms require an open 24-hour customer service window.",
+        "templateVariable": "Template variable {key}",
+        "variableHint": "Enter text or use {{ contact.name }}, {{ message.text }} or {{ vars.key }}.",
         "loadFailed": "Could not load lead forms."
       },
       "steps": {
@@ -1797,6 +1799,8 @@
       }
     },
     "templates": {
+      "leadFormButton": "Lead form CTA",
+      "carouselFormHint": "Carousel taps send the selected form as a follow-up message. Standard template form buttons open the form directly.",
       "connexSoulPreset": "ConnexSoul carousel",
       "title": "Plantillas de mensaje",
       "description": "Crea plantillas y envíalas a Meta para su aprobación. Usa \"Sincronizar desde Meta\" para traer plantillas aprobadas en otro lugar.",

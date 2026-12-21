@@ -486,6 +486,7 @@ interface ExecuteArgs {
   startPosition: number
   logId: string | null
   triggerEvent: string
+  contactName?: string
 }
 
 /**
@@ -827,6 +828,13 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
       // we MUST emit params in strict numeric order. Lexicographic sort
       // of "1", "2", …, "10" yields "1", "10", "2", … which silently
       // scrambles every template with ≥10 variables.
+      let interpolationArgs = args
+      if (Object.values(cfg.variables ?? {}).some((value) => /\{\{\s*contact\.name\s*\}\}/.test(String(value)))) {
+        const { data: contact, error } = await db.from('contacts').select('name')
+          .eq('id', args.contactId).eq('account_id', args.automation.account_id).maybeSingle()
+        if (error || !contact) throw new Error('Could not resolve contact name')
+        interpolationArgs = { ...args, contactName: contact.name ?? '' }
+      }
       const params = cfg.variables
         ? Object.keys(cfg.variables)
             .sort((a, b) => {
@@ -839,7 +847,7 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
               if (bNum) return 1
               return a.localeCompare(b)
             })
-            .map((k) => String(cfg.variables![k]))
+            .map((k) => interpolate(String(cfg.variables![k]), interpolationArgs))
         : []
       const { whatsapp_message_id } = await engineSendTemplate({
         accountId: args.automation.account_id,
@@ -1226,6 +1234,7 @@ function waitMs(cfg: WaitStepConfig): number {
 function interpolate(s: string, args: ExecuteArgs): string {
   return s.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (_, key) => {
     const [ns, prop] = String(key).split('.')
+    if (ns === 'contact' && prop === 'name') return String(args.contactName ?? '')
     if (ns === 'message' && prop === 'text') return String(args.context.message_text ?? '')
     if (ns === 'vars' && prop) return String(args.context.vars?.[prop] ?? '')
     return ''

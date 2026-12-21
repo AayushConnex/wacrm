@@ -2,7 +2,7 @@ import type { TemplateCarouselCard } from '@/types'
 
 /** Content supplied with the ConnexSoul carousel artwork. */
 export const connexSoulCarousel = {
-  name: 'connexsoul_ambassador_carousel_v1',
+  name: 'connexsoul_ambassador_carousel_form_v2',
   language: 'en',
   body: "Hi {{1}} 👋 We're building ConnexSoul: one home for every community around you, from your college and area to your cause and society. It's coming soon. We're looking for people who already bring others together. Swipe to find your role 👉",
   sample: 'Priya',
@@ -17,7 +17,7 @@ const cards = [
   ['card6_community.png', 'Your college, area, cause, society, passion or club: start the community your people need. Free to apply.'],
 ] as const
 
-export function buildConnexSoulCards(mediaUrls: string[]): TemplateCarouselCard[] {
+export function buildConnexSoulCards(mediaUrls: string[], leadFormId?: string): TemplateCarouselCard[] {
   if (mediaUrls.length !== cards.length) throw new Error('Six carousel images are required')
   return cards.map(([, body_text], i) => ({
     media_type: 'image',
@@ -27,7 +27,7 @@ export function buildConnexSoulCards(mediaUrls: string[]): TemplateCarouselCard[
       type: 'URL',
       text: i === 0 ? 'know more' : 'apply as ambassador',
       url: i === 0 ? 'https://connexsoul.com' : 'https://join.connexsoul.com/r/VE4qMXdgpPA1',
-    }],
+    }, ...(leadFormId !== undefined ? [{ type: 'QUICK_REPLY' as const, text: 'Fill form', lead_form_id: leadFormId }] : [])],
   }))
 }
 

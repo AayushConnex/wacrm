@@ -1215,6 +1215,8 @@
         "message": "Message to customer",
         "button": "Button label",
         "window": "Free-form WhatsApp forms require an open 24-hour customer service window.",
+        "templateVariable": "Template variable {key}",
+        "variableHint": "Enter text or use {{ contact.name }}, {{ message.text }} or {{ vars.key }}.",
         "loadFailed": "Could not load lead forms."
       },
       "steps": {
@@ -1797,6 +1799,8 @@
       }
     },
     "templates": {
+      "leadFormButton": "Lead form CTA",
+      "carouselFormHint": "Carousel taps send the selected form as a follow-up message. Standard template form buttons open the form directly.",
       "connexSoulPreset": "ConnexSoul carousel",
       "title": "메시지 템플릿",
       "description": "템플릿을 만들어 Meta에 승인을 요청하세요. 다른 곳에서 승인된 템플릿을 가져오려면 \"Meta에서 동기화\"를 사용하세요.",

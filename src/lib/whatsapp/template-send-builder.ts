@@ -49,6 +49,7 @@ export interface SendTimeParams {
    * {{1}}, {{2}}, … or named variables sorted by name.
    */
   body?: string[];
+  flowToken?: string;
   /** Value for TEXT-header {{1}}, when the header has a variable. */
   headerText?: string;
   /** Override the template's static media URL for this send. */
@@ -70,7 +71,7 @@ export type MetaSendComponent =
   | { type: 'body'; parameters: MetaSendParameter[] }
   | {
       type: 'button';
-      sub_type: 'url' | 'quick_reply' | 'copy_code';
+      sub_type: 'url' | 'quick_reply' | 'copy_code' | 'flow';
       index: string;
       parameters: MetaSendParameter[];
     };
@@ -81,7 +82,8 @@ type MetaSendParameter =
   | { type: 'video'; video: { link?: string; id?: string } }
   | { type: 'document'; document: { link?: string; id?: string } }
   | { type: 'coupon_code'; coupon_code: string }
-  | { type: 'payload'; payload: string };
+  | { type: 'payload'; payload: string }
+  | { type: 'action'; action: { flow_token: string } };
 
 function buildHeaderComponent(
   template: MessageTemplate,
@@ -173,6 +175,8 @@ function buttonNeedsSendParam(
   switch (button.type) {
     case 'URL':
       return extractVariableIndices(button.url).length > 0;
+    case 'FLOW':
+      return true;
     case 'COPY_CODE':
       // We always emit a button param for COPY_CODE so the customer
       // gets a real code (either the caller's override or the
@@ -188,10 +192,16 @@ function buildButtonComponent(
   button: TemplateButton,
   index: number,
   override: string | undefined,
+  flowToken?: string,
 ): MetaSendComponent | null {
   if (!buttonNeedsSendParam(button, override)) return null;
 
   switch (button.type) {
+    case 'FLOW':
+      if (!/^\d+$/.test(button.flow_id)) throw new Error('This template needs a linked lead form.');
+      if (!flowToken) throw new Error('A unique flow token is required to send a form template.');
+      return { type: 'button', sub_type: 'flow', index: String(index),
+        parameters: [{ type: 'action', action: { flow_token: flowToken } }] };
     case 'URL': {
       // Each URL button is its own component with sub_type=url and
       // the button's index in the template's buttons array.
@@ -250,7 +260,7 @@ export function buildSendComponents(
   if (template.buttons?.length) {
     template.buttons.forEach((btn, i) => {
       const override = params.buttonParams?.[i];
-      const component = buildButtonComponent(btn, i, override);
+      const component = buildButtonComponent(btn, i, override, params.flowToken);
       if (component) out.push(component);
     });
   }
@@ -269,7 +279,7 @@ export function buildSendComponents(
         card.buttons.forEach((button, index) => {
           if (button.type === 'QUICK_REPLY') components.push({
             type: 'button', sub_type: 'quick_reply', index: String(index),
-            parameters: [{ type: 'payload', payload: button.text }],
+            parameters: [{ type: 'payload', payload: button.lead_form_id ? 'wacrm_form:' + button.lead_form_id : button.text }],
           });
         });
         return { card_index, components };

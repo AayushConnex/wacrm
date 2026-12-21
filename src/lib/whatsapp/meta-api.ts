@@ -1,3 +1,4 @@
+import type { TemplateButton } from '@/types'
 /**
  * Meta WhatsApp Cloud API helpers.
  *
@@ -595,6 +596,9 @@ export async function sendTemplateMessage(
     const components = buildSendComponents(resolvedTemplate, {
       // Legacy callers pass body values in `params`; fold them into
       // `messageParams.body` so the new path covers them too.
+      flowToken: template.buttons?.some((button) => button.type === 'FLOW')
+        ? 'wacrm:' + (template.buttons.find((button) => button.type === 'FLOW') as Extract<TemplateButton, { type: 'FLOW' }>).flow_id + ':' + crypto.randomUUID()
+        : undefined,
       body: messageParams?.body ?? params,
       headerText: messageParams?.headerText,
       headerMediaUrl: await resolveTemplateHeaderLink(template, messageParams, accountId),

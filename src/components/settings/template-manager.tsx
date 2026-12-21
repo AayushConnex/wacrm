@@ -35,6 +35,7 @@ import { useTranslations } from 'next-intl';
 import { Card, CardContent } from '@/components/ui/card';
 import { SettingsPanelHead } from './settings-panel-head';
 import { buildConnexSoulCards, connexSoulCarousel, connexSoulImages } from '@/lib/whatsapp/connexsoul-carousel';
+import { LeadFormField } from '@/components/flows/forms/lead-form-field';
 import { CarouselCardEditor, newCarouselCard } from './carousel-card-editor';
 import {
   Dialog,
@@ -124,6 +125,8 @@ const COMMON_LANGUAGE_CODES = [
 
 function emptyButton(type: TemplateButton['type']): TemplateButton {
   switch (type) {
+    case 'FLOW':
+      return { type: 'FLOW', text: 'Fill form', flow_id: '' };
     case 'QUICK_REPLY':
       return { type: 'QUICK_REPLY', text: '' };
     case 'URL':
@@ -298,7 +301,7 @@ export function TemplateManager() {
       setForm({
         ...emptyForm, name: connexSoulCarousel.name, language: connexSoulCarousel.language,
         body_text: connexSoulCarousel.body, body_samples: [connexSoulCarousel.sample],
-        carousel_cards: buildConnexSoulCards(presetUrls.current),
+        carousel_cards: buildConnexSoulCards(presetUrls.current, ''),
       });
       setDialogOpen(true);
     } catch (error) {
@@ -431,6 +434,7 @@ export function TemplateManager() {
     url?: string;
     phone_number?: string;
     example?: string;
+    flow_id?: string;
   };
   function updateButton(index: number, patch: ButtonPatch) {
     setForm((prev) => {
@@ -440,6 +444,10 @@ export function TemplateManager() {
       // Per-variant spread keeps the discriminant pinned. Switch
       // exhaustiveness is enforced by TypeScript.
       switch (current.type) {
+        case 'FLOW':
+          next[index] = { ...current, ...(patch.text !== undefined && { text: patch.text }),
+            ...(patch.flow_id !== undefined && { flow_id: patch.flow_id }) };
+          break;
         case 'QUICK_REPLY':
           next[index] = {
             ...current,
@@ -1110,6 +1118,7 @@ export function TemplateManager() {
                             >
                               {t('btnUrl')}
                             </SelectItem>
+                            <SelectItem value="FLOW">{t('leadFormButton')}</SelectItem>
                             <SelectItem
                               value="PHONE_NUMBER"
                               className="text-popover-foreground focus:bg-muted focus:text-popover-foreground"
@@ -1164,6 +1173,9 @@ export function TemplateManager() {
                             />
                           )}
                         </div>
+                      )}
+                      {btn.type === 'FLOW' && (
+                        <LeadFormField value={btn.flow_id} onChange={(flow_id) => updateButton(i, { flow_id })} />
                       )}
                       {btn.type === 'PHONE_NUMBER' && (
                         <Input

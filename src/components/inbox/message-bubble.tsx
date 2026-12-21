@@ -80,6 +80,7 @@ function LocalizedInteractivePreview({
 }
 
 const TEMPLATE_BUTTON_ICONS: Record<TemplateButton["type"], LucideIcon> = {
+  FLOW: LayoutTemplate,
   QUICK_REPLY: Reply,
   URL: ExternalLink,
   PHONE_NUMBER: Phone,
