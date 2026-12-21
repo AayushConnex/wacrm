@@ -34,6 +34,7 @@ import { Badge } from '@/components/ui/badge';
 import { useTranslations } from 'next-intl';
 import { Card, CardContent } from '@/components/ui/card';
 import { SettingsPanelHead } from './settings-panel-head';
+import { CarouselCardEditor, newCarouselCard } from './carousel-card-editor';
 import {
   Dialog,
   DialogContent,
@@ -52,6 +53,7 @@ import {
 import type {
   MessageTemplate,
   TemplateButton,
+  TemplateCarouselCard,
   TemplateSampleValues,
 } from '@/types';
 import { templateStatusConfig } from '@/lib/template-status';
@@ -82,6 +84,7 @@ interface TemplateFormData {
   body_samples: string[];
   footer_text: string;
   buttons: TemplateButton[];
+  carousel_cards?: TemplateCarouselCard[];
 }
 
 const emptyForm: TemplateFormData = {
@@ -141,6 +144,8 @@ export function TemplateManager() {
 
   const [loading, setLoading] = useState(true);
   const [templates, setTemplates] = useState<MessageTemplate[]>([]);
+  const [search, setSearch] = useState('');
+  const [formatFilter, setFormatFilter] = useState<'all' | 'carousel' | 'standard'>('all');
   const [dialogOpen, setDialogOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -226,16 +231,17 @@ export function TemplateManager() {
       name: form.name.trim(),
       category: form.category,
       language: form.language.trim() || 'en_US',
-      header_type: form.header_format === 'none' ? undefined : form.header_format,
+      carousel_cards: form.carousel_cards,
+      header_type: form.carousel_cards || form.header_format === 'none' ? undefined : form.header_format,
       header_content:
-        form.header_format === 'text' ? form.header_content.trim() : undefined,
+        !form.carousel_cards && form.header_format === 'text' ? form.header_content.trim() : undefined,
       header_media_url:
-        form.header_format !== 'none' && form.header_format !== 'text'
+        !form.carousel_cards && form.header_format !== 'none' && form.header_format !== 'text'
           ? form.header_media_url.trim() || undefined
           : undefined,
       body_text: form.body_text.trim(),
-      footer_text: form.footer_text.trim() || undefined,
-      buttons: form.buttons.length > 0 ? form.buttons : undefined,
+      footer_text: form.carousel_cards ? undefined : form.footer_text.trim() || undefined,
+      buttons: !form.carousel_cards && form.buttons.length > 0 ? form.buttons : undefined,
       sample_values:
         Object.keys(sample_values).length > 0 ? sample_values : undefined,
     };
@@ -255,6 +261,7 @@ export function TemplateManager() {
       body_samples: template.sample_values?.body ?? [],
       footer_text: template.footer_text ?? '',
       buttons: template.buttons ?? [],
+      carousel_cards: template.carousel_cards,
     });
     setDialogOpen(true);
   }
@@ -519,6 +526,12 @@ export function TemplateManager() {
     }
   }
 
+  const visibleTemplates = templates.filter((template) => {
+    const isCarousel = !!template.carousel_cards?.length;
+    return (formatFilter === 'all' || (formatFilter === 'carousel') === isCarousel) &&
+      `${template.name} ${template.body_text}`.toLowerCase().includes(search.trim().toLowerCase());
+  });
+
   return (
     <section className="animate-in fade-in-50 space-y-4 duration-200">
       <SettingsPanelHead
@@ -543,6 +556,18 @@ export function TemplateManager() {
         }
       />
 
+      {templates.length > 0 && <div className="flex flex-wrap gap-2">
+        <Input className="flex-1 min-w-40" placeholder={t('carouselSearch')}
+          aria-label={t('carouselSearch')} value={search} onChange={(e) => setSearch(e.target.value)} />
+        <select aria-label={t('carouselFormat')} className="rounded-md border border-border bg-background px-3 text-sm"
+          value={formatFilter} onChange={(e) => setFormatFilter(e.target.value as typeof formatFilter)}>
+          <option value="all">{t('carouselAll')}</option>
+          <option value="carousel">{t('carouselTitle')}</option>
+          <option value="standard">{t('carouselStandard')}</option>
+        </select>
+      </div>}
+      {templates.length > 0 && visibleTemplates.length === 0 &&
+        <p className="text-sm text-muted-foreground">{t('carouselNoResults')}</p>}
       {templates.length === 0 ? (
         <Card>
           <CardContent className="flex flex-col items-center justify-center py-12 text-center">
@@ -554,7 +579,7 @@ export function TemplateManager() {
         </Card>
       ) : (
         <div className="grid gap-3 xl:grid-cols-2">
-          {templates.map((template) => {
+          {visibleTemplates.map((template) => {
             const statusKey = template.status || 'DRAFT';
             const status = templateStatusConfig[statusKey];
             return (
@@ -568,6 +593,9 @@ export function TemplateManager() {
                       >
                         {categoryLabel(template.category)}
                       </Badge>
+                      {!!template.carousel_cards?.length && <Badge variant="outline">
+                        {t('carouselCount', { count: template.carousel_cards.length })}
+                      </Badge>}
                       <Badge className={`text-xs border ${status.classes}`}>
                         {status.label}
                       </Badge>
@@ -594,6 +622,19 @@ export function TemplateManager() {
                     <p className="text-sm text-muted-foreground line-clamp-2">
                       {template.body_text}
                     </p>
+                    {!!template.carousel_cards?.length && <div className="flex gap-2 overflow-x-auto pb-1">
+                      {template.carousel_cards.map((card, index) => <div key={index}
+                        className="w-24 shrink-0 rounded border border-border p-1">
+                        {card.media_type === 'image' && card.media_url
+                          // eslint-disable-next-line @next/next/no-img-element
+                          ? <img src={card.media_url} alt={t('carouselCard', { number: index + 1 })}
+                              className="h-14 w-full rounded object-cover" />
+                          : <div className="flex h-14 items-center justify-center text-xs text-muted-foreground">
+                              {card.media_type === 'video' ? t('carouselVideo') : t('carouselImage')}
+                            </div>}
+                        <p className="truncate text-xs">{card.body_text}</p>
+                      </div>)}
+                    </div>}
                     {template.footer_text && (
                       <p className="text-xs text-muted-foreground italic">
                         {template.footer_text}
@@ -669,6 +710,7 @@ export function TemplateManager() {
       <Dialog
         open={dialogOpen}
         onOpenChange={(open) => {
+          if (!open && uploadingHeader) return;
           setDialogOpen(open);
           if (!open) {
             setEditingId(null);
@@ -721,9 +763,10 @@ export function TemplateManager() {
                     setForm({
                       ...form,
                       category: val as MessageTemplate['category'],
+                      carousel_cards: val === 'Marketing' ? form.carousel_cards : undefined,
                     })
                   }
-                  disabled={categoryLocked}
+                  disabled={categoryLocked || !!editingTemplate?.carousel_cards?.length || uploadingHeader}
                 >
                   <SelectTrigger className="w-full bg-muted border-border text-foreground">
                     <SelectValue />
@@ -774,7 +817,17 @@ export function TemplateManager() {
               </div>
             </div>
 
-            <div className="space-y-2">
+            {form.category === 'Marketing' && <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={!!form.carousel_cards}
+                disabled={editingId !== null || uploadingHeader}
+                onChange={(e) => setForm({ ...form, carousel_cards: e.target.checked
+                  ? [newCarouselCard(), newCarouselCard()] : undefined })} />
+              {t('carouselEnable')}
+            </label>}
+            {form.carousel_cards && <CarouselCardEditor cards={form.carousel_cards}
+              busy={uploadingHeader} onBusyChange={setUploadingHeader}
+              onChange={(cards) => setForm((f) => ({ ...f, carousel_cards: cards }))} />}
+            {!form.carousel_cards && <div className="space-y-2">
               <Label className="text-muted-foreground">{t('header')}</Label>
               <Select
                 value={form.header_format}
@@ -906,6 +959,8 @@ export function TemplateManager() {
               )}
             </div>
 
+            }
+
             <div className="space-y-2">
               <Label className="text-muted-foreground">{t('bodyText')}</Label>
               <Textarea
@@ -949,6 +1004,7 @@ export function TemplateManager() {
               )}
             </div>
 
+            {!form.carousel_cards && <>
             <div className="space-y-2">
               <Label className="text-muted-foreground">{t('footer')}</Label>
               <Input
@@ -1095,6 +1151,7 @@ export function TemplateManager() {
                 </div>
               )}
             </div>
+            </>}
           </div>
 
           <DialogFooter className="bg-popover border-border">
@@ -1107,7 +1164,7 @@ export function TemplateManager() {
             </Button>
             <Button
               onClick={handleSubmit}
-              disabled={submitting || form.category === 'Authentication'}
+              disabled={submitting || uploadingHeader || form.category === 'Authentication'}
               className="bg-primary hover:bg-primary/90 text-primary-foreground"
             >
               {submitting ? (

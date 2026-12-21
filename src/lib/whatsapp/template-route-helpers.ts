@@ -70,6 +70,7 @@ export function templatePayloadColumns(payload: TemplatePayload) {
     body_text: payload.body_text,
     footer_text: payload.footer_text ?? null,
     buttons: payload.buttons ?? null,
+    carousel_cards: payload.carousel_cards ?? null,
     sample_values: payload.sample_values ?? null,
   };
 }

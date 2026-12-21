@@ -106,3 +106,28 @@ export async function ensureMediaHeaderHandle(
   })
   payload.header_handle = handle
 }
+
+/** Upload each card sample through the same guarded path as a media header. */
+export async function ensureCarouselMediaHandles(
+  payload: TemplatePayload,
+  accessToken: string,
+  accountId: string,
+): Promise<void> {
+  const cards = payload.carousel_cards ?? []
+  let next = 0
+  // Limit concurrent uploads to keep memory and outbound requests bounded.
+  async function uploadNext() {
+    while (next < cards.length) {
+      const index = next++
+      const card = cards[index]
+      if (!card.media_url) throw new Error(`Card ${index + 1}: upload media first.`)
+      const header: TemplatePayload = {
+        ...payload, header_type: card.media_type, header_media_url: card.media_url,
+        header_handle: undefined,
+      }
+      await ensureMediaHeaderHandle(header, accessToken, accountId)
+      card.media_handle = header.header_handle
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(2, cards.length) }, uploadNext))
+}

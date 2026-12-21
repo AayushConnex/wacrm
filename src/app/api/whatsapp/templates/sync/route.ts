@@ -6,7 +6,7 @@ import {
 } from '@/lib/auth/account'
 import { metaApiBase } from '@/lib/whatsapp/meta-version'
 import { normalizeStatus } from '@/lib/whatsapp/template-status-normalize'
-import type { TemplateButton, TemplateSampleValues } from '@/types'
+import type { TemplateButton, TemplateSampleValues, TemplateCarouselCard, CarouselButton } from '@/types'
 import {
   loadWabaCredentials,
   requireTemplateAdmin,
@@ -43,6 +43,7 @@ interface MetaTemplateComponent {
   text?: string
   format?: string
   buttons?: MetaButton[]
+  cards?: { components?: MetaTemplateComponent[] }[]
   example?: {
     header_text?: string[]
     header_handle?: string[]
@@ -115,6 +116,35 @@ function parseButtons(metaButtons: MetaButton[] | undefined): TemplateButton[] {
     }
   }
   return out
+}
+
+function parseCarousel(
+  component: MetaTemplateComponent | undefined,
+  previous: TemplateCarouselCard[] | null | undefined,
+): TemplateCarouselCard[] | null {
+  if (!component?.cards?.length) return null
+  const cards: TemplateCarouselCard[] = []
+  for (const card of component.cards) {
+    const parts = card.components ?? []
+    const header = parts.find((p) => p.type === 'HEADER')
+    const body = parts.find((p) => p.type === 'BODY')
+    const format = header?.format?.toUpperCase()
+    if ((format !== 'IMAGE' && format !== 'VIDEO') || !body?.text || /\{\{/.test(body.text))
+      return null
+    const rawButtons = parts.find((p) => p.type === 'BUTTONS')?.buttons ?? []
+    const buttons = parseButtons(rawButtons)
+    if (buttons.length !== rawButtons.length) return null
+    if (buttons.some((b) => (b.type !== 'URL' && b.type !== 'QUICK_REPLY') ||
+      (b.type === 'URL' && /\{\{/.test(b.url)))) return null
+    const handle = header?.example?.header_handle?.[0]
+    const old = previous?.find((c) => !!handle && c.media_handle === handle)
+    cards.push({
+      media_type: format === 'IMAGE' ? 'image' : 'video',
+      media_handle: handle, media_url: old?.media_url,
+      body_text: body.text, buttons: buttons as CarouselButton[],
+    })
+  }
+  return cards
 }
 
 function extractSampleValues(
@@ -197,6 +227,7 @@ export async function POST() {
           ? headerFormat.toLowerCase()
           : null
 
+      const carousel = (t.components ?? []).find((c) => c.type === 'CAROUSEL')
       const row = {
         // Account tenancy. account_id is NOT NULL on message_templates
         // post-017, so an INSERT without it errors.
@@ -219,7 +250,7 @@ export async function POST() {
 
       const { data: matches, error: lookupErr } = await supabase
         .from('message_templates')
-        .select('id')
+        .select('id, carousel_cards')
         .eq('account_id', accountId)
         .eq('name', t.name)
         .eq('language', t.language)
@@ -237,10 +268,17 @@ export async function POST() {
         continue
       }
 
+      const carouselCards = parseCarousel(carousel, existing?.carousel_cards)
+      // Never import an unsupported carousel as a plain text template.
+      if (carousel && !carouselCards) {
+        errors.push({ name: t.name, language: t.language, message: 'Unsupported carousel format.' })
+        continue
+      }
+      const rowWithCards = { ...row, carousel_cards: carouselCards }
       if (existing?.id) {
         const { error: updErr } = await supabase
           .from('message_templates')
-          .update(row)
+          .update(rowWithCards)
           .eq('id', existing.id)
         if (updErr) {
           errors.push({
@@ -254,7 +292,7 @@ export async function POST() {
       } else {
         const { error: insErr } = await supabase
           .from('message_templates')
-          .insert({ ...row, user_id: userId })
+          .insert({ ...rowWithCards, user_id: userId })
         if (insErr) {
           errors.push({
             name: t.name,

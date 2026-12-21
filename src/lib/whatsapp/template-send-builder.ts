@@ -65,6 +65,7 @@ export interface SendTimeParams {
 }
 
 export type MetaSendComponent =
+  | { type: 'carousel'; cards: { card_index: number; components: MetaSendComponent[] }[] }
   | { type: 'header'; parameters: MetaSendParameter[] }
   | { type: 'body'; parameters: MetaSendParameter[] }
   | {
@@ -251,6 +252,28 @@ export function buildSendComponents(
       const override = params.buttonParams?.[i];
       const component = buildButtonComponent(btn, i, override);
       if (component) out.push(component);
+    });
+  }
+  if (template.carousel_cards?.length) {
+    out.push({
+      type: 'carousel',
+      cards: template.carousel_cards.map((card, card_index) => {
+        if (!card.media_url) throw new Error(`Carousel card ${card_index + 1} needs a sendable media URL.`);
+        const media = { link: card.media_url };
+        const components: MetaSendComponent[] = [{
+          type: 'header',
+          parameters: [card.media_type === 'image'
+            ? { type: 'image', image: media }
+            : { type: 'video', video: media }],
+        }];
+        card.buttons.forEach((button, index) => {
+          if (button.type === 'QUICK_REPLY') components.push({
+            type: 'button', sub_type: 'quick_reply', index: String(index),
+            parameters: [{ type: 'payload', payload: button.text }],
+          });
+        });
+        return { card_index, components };
+      }),
     });
   }
   return out;

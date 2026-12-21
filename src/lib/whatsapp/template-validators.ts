@@ -18,6 +18,7 @@
 import type {
   MessageTemplate,
   TemplateButton,
+  TemplateCarouselCard,
   TemplateSampleValues,
 } from '@/types';
 import { getT } from '@/lib/i18n/translate';
@@ -49,6 +50,7 @@ export interface TemplatePayload {
   body_text: string;
   footer_text?: string;
   buttons?: TemplateButton[];
+  carousel_cards?: TemplateCarouselCard[];
   sample_values?: TemplateSampleValues;
 }
 
@@ -364,6 +366,41 @@ export function validateTemplatePayload(payload: TemplatePayload): {
   validateTemplateName(payload.name);
   if (!payload.language?.trim()) {
     throw new Error(t('languageRequired'));
+  }
+  if (payload.carousel_cards !== undefined) {
+    const cards = payload.carousel_cards;
+    if (payload.category !== 'Marketing' || !Array.isArray(cards) || cards.length < 2 || cards.length > 10)
+      throw new Error('Marketing carousels require 2–10 cards.');
+    if (payload.header_type || payload.footer_text || payload.buttons?.length)
+      throw new Error('Carousel templates use card headers and buttons. Remove the main header, footer and buttons.');
+    const first = cards[0];
+    for (const [index, card] of cards.entries()) {
+      const label = `Card ${index + 1}`;
+      if (!card || !['image', 'video'].includes(card.media_type) || card.media_type !== first.media_type)
+        throw new Error(`${label}: all cards must use the same image or video format.`);
+      if (!card.media_url) throw new Error(`${label}: upload media or provide a URL.`);
+      if (card.media_url && !parseMediaUrl(card.media_url)) {
+        try {
+          const url = new URL(card.media_url);
+          if (url.protocol !== 'https:') throw new Error();
+        } catch { throw new Error(`${label}: use an HTTPS media URL.`); }
+      }
+      if (!card.body_text?.trim() || card.body_text.length > 160 || /\{\{/.test(card.body_text))
+        throw new Error(`${label}: enter static card text up to 160 characters.`);
+      if (!Array.isArray(card.buttons) || card.buttons.length > 2 || card.buttons.length !== first.buttons.length)
+        throw new Error(`${label}: use the same number of buttons on every card (up to two).`);
+      card.buttons.forEach((button, i) => {
+        if (!button || !['URL', 'QUICK_REPLY'].includes(button.type) || button.type !== first.buttons[i]?.type)
+          throw new Error(`${label}: button types must match across cards.`);
+        if (!button.text?.trim() || button.text.length > 20)
+          throw new Error(`${label}: button labels must be 1–20 characters.`);
+        if (button.type === 'URL') {
+          try {
+            if (new URL(button.url).protocol !== 'https:' || /\{\{/.test(button.url)) throw new Error();
+          } catch { throw new Error(`${label}: use a static HTTPS button URL.`); }
+        }
+      });
+    }
   }
   const bodyVars = validateBody(payload.body_text);
   validateFooter(payload.footer_text);

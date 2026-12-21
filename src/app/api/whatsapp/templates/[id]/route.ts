@@ -11,7 +11,7 @@ import {
 } from '@/lib/whatsapp/meta-api'
 import { validateTemplatePayload } from '@/lib/whatsapp/template-validators'
 import { buildMetaTemplatePayload } from '@/lib/whatsapp/template-components'
-import { ensureMediaHeaderHandle } from '@/lib/whatsapp/template-header-handle'
+import { ensureCarouselMediaHandles, ensureMediaHeaderHandle } from '@/lib/whatsapp/template-header-handle'
 import { canEditTemplateCategory } from '@/lib/whatsapp/template-category-edit'
 import {
   isTemplatesDryRun as isDryRun,
@@ -89,7 +89,7 @@ export async function PATCH(request: Request, context: TemplateIdContext) {
     // Need meta_template_id and status from the existing row.
     const { data: existing, error: lookupErr } = await supabase
       .from('message_templates')
-      .select('id, name, status, category, meta_template_id, language')
+      .select('id, name, status, category, meta_template_id, language, carousel_cards')
       .eq('id', id)
       .eq('account_id', accountId)
       .maybeSingle()
@@ -103,6 +103,13 @@ export async function PATCH(request: Request, context: TemplateIdContext) {
           error:
             t('templates.neverSubmitted'),
         },
+        { status: 400 },
+      )
+    }
+
+    if (Boolean(existing.carousel_cards?.length) !== Boolean(payload.carousel_cards?.length)) {
+      return NextResponse.json(
+        { error: 'Create a new template to change between carousel and standard formats.' },
         { status: 400 },
       )
     }
@@ -162,6 +169,7 @@ export async function PATCH(request: Request, context: TemplateIdContext) {
       // from header_media_url.
       try {
         await ensureMediaHeaderHandle(payload, accessToken, accountId)
+        await ensureCarouselMediaHandles(payload, accessToken, accountId)
       } catch (e) {
         return NextResponse.json(
           { error: e instanceof Error ? e.message : t('templates.headerUploadFailed') },
