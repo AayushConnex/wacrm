@@ -60,6 +60,7 @@ import {
   blankButtonsPayload,
   blankListPayload,
 } from "@/components/interactive/interactive-builder"
+import { extractTemplateVariables } from "@/lib/whatsapp/template-validators"
 import { interactivePayloadPreviewText } from "@/lib/whatsapp/interactive"
 import { createClient } from "@/lib/supabase/client"
 import {
@@ -612,11 +613,15 @@ function DealPipelineFields({
 function SendTemplateFields({
   templateName,
   language,
+  variables,
+  onVariablesChange,
   onChange,
   t,
 }: {
   templateName: string
   language: string
+  variables: Record<string, string>
+  onVariablesChange: (variables: Record<string, string>) => void
   onChange: (patch: { template_name: string; language: string }) => void
   t: ReturnType<typeof useTranslations>
 }) {
@@ -655,7 +660,10 @@ function SendTemplateFields({
     (t) => toValue(t.name, t.language ?? "en_US") === current,
   )
 
+  const selected = templates.find((tmpl) => toValue(tmpl.name, tmpl.language ?? "en_US") === current)
+  const keys = selected ? extractTemplateVariables(selected.body_text) : []
   return (
+    <>
     <FieldBlock label={t("templates.templateLabel")}>
       <select
         value={current}
@@ -681,6 +689,12 @@ function SendTemplateFields({
         )}
       </select>
     </FieldBlock>
+    {keys.map((key) => <FieldBlock key={key} label={t("leadForms.templateVariable", { key })}>
+      <Input value={variables[key] ?? ""} placeholder="{{ contact.name }}"
+        onChange={(e) => onVariablesChange({ ...variables, [key]: e.target.value })} />
+    </FieldBlock>)}
+    {keys.length > 0 && <p className="text-xs text-muted-foreground">{t.raw("leadForms.variableHint")}</p>}
+    </>
   )
 }
 
@@ -1511,7 +1525,9 @@ function StepEditor({
         <SendTemplateFields
           templateName={(cfg.template_name as string) ?? ""}
           language={(cfg.language as string) ?? ""}
-          onChange={(patch) => set(patch)}
+          variables={(cfg.variables as Record<string, string>) ?? {}}
+          onVariablesChange={(variables) => set({ variables })}
+          onChange={(patch) => set({ ...patch, variables: {} })}
           t={t}
         />
       )

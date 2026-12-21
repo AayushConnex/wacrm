@@ -35,6 +35,7 @@ import {
 } from '@/lib/whatsapp/template-webhook'
 import { applyMessageStatus } from '@/lib/whatsapp/message-status-sync'
 import { parseLeadResponse } from '@/lib/whatsapp/leads/response'
+import { engineSendLeadForm } from '@/lib/automations/meta-send'
 import { captureLead } from '@/lib/whatsapp/leads/capture'
 
 // The `after()` callback in POST runs within this route's max duration.
@@ -879,7 +880,23 @@ async function processMessage(
   // A native form submission is structured data. It must not be consumed
   // as a free-text answer by an active flow or a waiting automation.
   const leadResponse = message.type === 'interactive' ? parseLeadResponse(message.interactive) : null
-  const flowResult = leadResponse ? { consumed: false } : await dispatchInboundToFlows({
+  // Meta does not support FLOW buttons inside media carousel cards. Our
+  // carousel form CTA is a quick reply that sends the selected native form
+  // after the customer taps it, opening the customer service window.
+  const carouselFormId = message.type === 'button'
+    ? /^wacrm_form:(\d+)$/.exec(message.button?.payload ?? '')?.[1] : undefined
+  if (carouselFormId) {
+    try {
+      await engineSendLeadForm({
+        accountId, userId: configOwnerUserId, conversationId: conversation.id,
+        contactId: contactRecord.id, flowId: carouselFormId,
+        body: 'Please complete this form to share your details.', cta: 'Open form',
+      })
+    } catch (error) {
+      console.error('[leads] carousel form follow-up failed:', error instanceof Error ? error.message : 'send failed')
+    }
+  }
+  const flowResult = (leadResponse || carouselFormId) ? { consumed: false } : await dispatchInboundToFlows({
     accountId,
     userId: configOwnerUserId,
     contactId: contactRecord.id,
@@ -916,7 +933,7 @@ async function processMessage(
   // BEFORE the trigger dispatch so the message that parks a run can
   // never also resume it. Flows still win: only checked if no flow
   // consumed the message. Never throws.
-  const automationConsumed = flowConsumed || leadResponse
+  const automationConsumed = flowConsumed || leadResponse || carouselFormId
     ? false
     : await resumeAwaitingReply({
         accountId,

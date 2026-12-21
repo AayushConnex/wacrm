@@ -209,6 +209,7 @@ function countButtonsByType(
     URL: 0,
     PHONE_NUMBER: 0,
     COPY_CODE: 0,
+    FLOW: 0,
   };
   for (const b of buttons) counts[b.type]++;
   return counts;
@@ -223,6 +224,7 @@ export function validateButtons(buttons: TemplateButton[] | undefined): void {
   }
 
   const counts = countButtonsByType(buttons);
+  if (counts.FLOW > 1) throw new Error('Only one form button is allowed per template.');
   if (counts.URL > TEMPLATE_LIMITS.maxUrlButtons) {
     throw new Error(
       t('tooManyUrlButtons', { max: TEMPLATE_LIMITS.maxUrlButtons, got: counts.URL }),
@@ -272,6 +274,10 @@ export function validateButtons(buttons: TemplateButton[] | undefined): void {
       );
     }
     switch (b.type) {
+      case 'FLOW':
+        if (!/^\d+$/.test(b.flow_id ?? '')) throw new Error('Select a published lead form for the form button.');
+        if (b.text.length > 20) throw new Error('Form button labels must be 20 characters or fewer.');
+        break;
       case 'URL': {
         if (!b.url?.trim()) {
           throw new Error(t('urlButtonMissingUrl', { n: i + 1 }));
@@ -394,6 +400,8 @@ export function validateTemplatePayload(payload: TemplatePayload): {
           throw new Error(`${label}: button types must match across cards.`);
         if (!button.text?.trim() || button.text.length > 20)
           throw new Error(`${label}: button labels must be 1–20 characters.`);
+        if (button.type === 'QUICK_REPLY' && button.lead_form_id !== undefined && !/^\d+$/.test(button.lead_form_id))
+          throw new Error(`${label}: select a published lead form.`);
         if (button.type === 'URL') {
           try {
             if (new URL(button.url).protocol !== 'https:' || /\{\{/.test(button.url)) throw new Error();

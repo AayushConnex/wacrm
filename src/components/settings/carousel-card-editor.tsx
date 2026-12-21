@@ -2,6 +2,7 @@
 
 import { toast } from 'sonner'
 import { useTranslations } from 'next-intl'
+import { LeadFormField, usePublishedLeadForms } from '@/components/flows/forms/lead-form-field'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -45,8 +46,25 @@ export function CarouselCardEditor({ cards, onChange, busy, onBusyChange }: {
   onBusyChange: (busy: boolean) => void
 }) {
   const t = useTranslations('Settings.templates')
+  const formButton = cards.flatMap((card) => card.buttons).find(
+    (b) => b.type === 'QUICK_REPLY' && b.lead_form_id !== undefined)
+  const formId = formButton?.type === 'QUICK_REPLY' &&
+    cards.every((card) => card.buttons.some((b) => b.type === 'QUICK_REPLY' && b.lead_form_id === formButton.lead_form_id))
+    ? formButton.lead_form_id ?? '' : ''
+  const formEnabled = !!formButton
+  const formOptions = usePublishedLeadForms(formEnabled)
+  const canAddForm = cards.every((card) => card.buttons.filter(
+    (b) => !(b.type === 'QUICK_REPLY' && b.lead_form_id !== undefined)).length < 2)
+  function setFormButton(enabled: boolean, id = '') {
+    onChange(cards.map((card) => {
+      const existing = card.buttons.find((b) => b.type === 'QUICK_REPLY' && b.lead_form_id !== undefined)
+      const buttons = card.buttons.filter((b) => !(b.type === 'QUICK_REPLY' && b.lead_form_id !== undefined))
+      if (enabled) buttons.push({ type: 'QUICK_REPLY', text: existing?.text || 'Fill form', lead_form_id: id })
+      return { ...card, buttons }
+    }))
+  }
   const kind = cards[0]?.media_type ?? 'image'
-  const layout = layoutFor(cards[0]?.buttons ?? [])
+  const layout = layoutFor((cards[0]?.buttons ?? []).filter((b) => !(b.type === 'QUICK_REPLY' && b.lead_form_id !== undefined)))
   const layoutLabels = {
     none: t('carouselNone'), reply: t('carouselReply'), url: t('carouselUrl'),
     reply_reply: t('carouselReplies'), reply_url: t('carouselReplyUrl'),
@@ -87,7 +105,7 @@ export function CarouselCardEditor({ cards, onChange, busy, onBusyChange }: {
         </select>
       </label>
       <label className="space-y-1 text-sm">{t('carouselButtons')}
-        <select className="block w-full rounded border bg-background p-2" value={layout}
+        <select className="block w-full rounded border bg-background p-2" value={layout} disabled={formEnabled}
           onChange={(e) => onChange(cards.map((c) => ({
             ...c, buttons: buttonsFor(e.target.value as Layout).map((b, i) =>
               c.buttons[i]?.type === b.type ? c.buttons[i] : b),
@@ -95,6 +113,17 @@ export function CarouselCardEditor({ cards, onChange, busy, onBusyChange }: {
           {layouts.map((l) => <option key={l} value={l}>{layoutLabels[l]}</option>)}
         </select>
       </label>
+    </div>
+    <div className="space-y-2 rounded border border-border p-2">
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={formEnabled} disabled={!formEnabled && !canAddForm}
+          onChange={(e) => setFormButton(e.target.checked)} />
+        {t('leadFormButton')}
+      </label>
+      {formEnabled && <>
+        <LeadFormField value={formId} options={formOptions} onChange={(id) => setFormButton(true, id)} />
+        <p className="text-xs text-muted-foreground">{t('carouselFormHint')}</p>
+      </>}
     </div>
     <details className="rounded border border-border p-2">
       <summary className="cursor-pointer text-sm">{t('carouselPreview')}</summary>
@@ -136,6 +165,11 @@ export function CarouselCardEditor({ cards, onChange, busy, onBusyChange }: {
             const buttons = card.buttons.map((b, i) => i === bi ? { ...b, text: e.target.value } : b)
             update(index, { buttons })
           }} />
+        {button.type === 'QUICK_REPLY' && button.lead_form_id !== undefined &&
+          <LeadFormField value={button.lead_form_id} options={formOptions} onChange={(id) => {
+            update(index, { buttons: card.buttons.map((b, i) =>
+              i === bi && b.type === 'QUICK_REPLY' ? { ...b, lead_form_id: id } : b) })
+          }} />}
         {button.type === 'URL' && <Input placeholder="https://example.com" aria-label="Website URL"
           value={button.url} onChange={(e) => {
             const buttons = card.buttons.map((b, i) =>
@@ -145,6 +179,10 @@ export function CarouselCardEditor({ cards, onChange, busy, onBusyChange }: {
       </div>)}
     </div>)}
     <Button type="button" variant="outline" disabled={cards.length >= 10}
-      onClick={() => onChange([...cards, newCarouselCard(kind, layout)])}>{t('carouselAdd')}</Button>
+      onClick={() => {
+        const card = newCarouselCard(kind, layout)
+        if (formEnabled) card.buttons.push({ type: 'QUICK_REPLY', text: 'Fill form', lead_form_id: formId })
+        onChange([...cards, card])
+      }}>{t('carouselAdd')}</Button>
   </fieldset>
 }

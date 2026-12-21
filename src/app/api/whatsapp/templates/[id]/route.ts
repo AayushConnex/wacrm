@@ -1,3 +1,4 @@
+import { validateTemplateLeadForms } from '@/lib/whatsapp/template-lead-forms'
 import { NextResponse } from 'next/server'
 import {
   ForbiddenError,
@@ -135,6 +136,7 @@ export async function PATCH(request: Request, context: TemplateIdContext) {
 
     try {
       validateTemplatePayload(payload)
+      await validateTemplateLeadForms(supabase, accountId, payload)
     } catch (e) {
       return NextResponse.json(
         { error: e instanceof Error ? e.message : t('templates.validationFailed') },

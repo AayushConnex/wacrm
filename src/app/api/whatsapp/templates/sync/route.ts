@@ -35,6 +35,7 @@ interface MetaButton {
   text: string
   url?: string
   phone_number?: string
+  flow_id?: string | number
   example?: string[] | string
 }
 
@@ -87,6 +88,9 @@ function parseButtons(metaButtons: MetaButton[] | undefined): TemplateButton[] {
   const out: TemplateButton[] = []
   for (const b of metaButtons) {
     switch (b.type?.toUpperCase()) {
+      case 'FLOW':
+        out.push({ type: 'FLOW', text: b.text, flow_id: b.flow_id ? String(b.flow_id) : '' })
+        break
       case 'QUICK_REPLY':
         out.push({ type: 'QUICK_REPLY', text: b.text })
         break
@@ -137,11 +141,17 @@ function parseCarousel(
     if (buttons.some((b) => (b.type !== 'URL' && b.type !== 'QUICK_REPLY') ||
       (b.type === 'URL' && /\{\{/.test(b.url)))) return null
     const handle = header?.example?.header_handle?.[0]
-    const old = previous?.find((c) => !!handle && c.media_handle === handle)
+    const old = previous?.find((c) => !!handle && c.media_handle === handle) ??
+      previous?.find((c) => c.body_text === body.text && c.media_type === (format === 'IMAGE' ? 'image' : 'video'))
     cards.push({
       media_type: format === 'IMAGE' ? 'image' : 'video',
       media_handle: handle, media_url: old?.media_url,
-      body_text: body.text, buttons: buttons as CarouselButton[],
+      body_text: body.text, buttons: (buttons as CarouselButton[]).map((button, index) => {
+        const prior = old?.buttons[index]
+        return button.type === 'QUICK_REPLY' && prior?.type === 'QUICK_REPLY' &&
+          prior.text === button.text && prior.lead_form_id !== undefined
+          ? { ...button, lead_form_id: prior.lead_form_id } : button
+      }),
     })
   }
   return cards
@@ -250,7 +260,7 @@ export async function POST() {
 
       const { data: matches, error: lookupErr } = await supabase
         .from('message_templates')
-        .select('id, carousel_cards')
+        .select('id, carousel_cards, buttons')
         .eq('account_id', accountId)
         .eq('name', t.name)
         .eq('language', t.language)
@@ -274,7 +284,18 @@ export async function POST() {
         errors.push({ name: t.name, language: t.language, message: 'Unsupported carousel format.' })
         continue
       }
-      const rowWithCards = { ...row, carousel_cards: carouselCards }
+      // Meta may omit flow_id in a template read. Retain the local association
+      // only when the button at that position still has the same label/type.
+      const oldButtons = Array.isArray(existing?.buttons) ? existing.buttons as TemplateButton[] : []
+      const syncedButtons = parsedButtons.map((button, index) => {
+        const old = oldButtons[index]
+        if (button.type === 'FLOW' && !button.flow_id && old?.type === 'FLOW' && old.text === button.text)
+          return { ...button, flow_id: old.flow_id }
+        return button.type === 'QUICK_REPLY' && old?.type === 'QUICK_REPLY' &&
+          old.text === button.text && old.lead_form_id
+          ? { ...button, lead_form_id: old.lead_form_id } : button
+      })
+      const rowWithCards = { ...row, buttons: syncedButtons.length ? syncedButtons : row.buttons, carousel_cards: carouselCards }
       if (existing?.id) {
         const { error: updErr } = await supabase
           .from('message_templates')

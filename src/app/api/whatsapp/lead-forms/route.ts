@@ -5,6 +5,12 @@ export async function GET(request: Request) {
   try {
     const { supabase, accountId } = await requireRole('viewer')
     const url = new URL(request.url)
+    if (url.searchParams.get('options') === '1') {
+      const forms = await fetchAllPages((from, to) => supabase.from('whatsapp_lead_forms')
+        .select('meta_flow_id,name,status').eq('account_id', accountId).eq('status', 'PUBLISHED')
+        .order('name').order('meta_flow_id').range(from, to))
+      return Response.json({ forms })
+    }
     const key = url.searchParams.get('form')
     const page = Number(url.searchParams.get('page') || '0')
     if (!Number.isSafeInteger(page) || page < 0 || page > 100000 || (key && key.length > 300))

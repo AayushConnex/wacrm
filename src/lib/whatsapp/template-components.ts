@@ -28,7 +28,8 @@ export interface MetaComponent {
 }
 
 interface MetaButtonPayload {
-  type: 'QUICK_REPLY' | 'URL' | 'PHONE_NUMBER' | 'COPY_CODE';
+  type: 'QUICK_REPLY' | 'URL' | 'PHONE_NUMBER' | 'COPY_CODE' | 'FLOW';
+  flow_id?: string;
   text: string;
   url?: string;
   phone_number?: string;
@@ -89,6 +90,8 @@ function buildFooterComponent(payload: TemplatePayload): MetaComponent | null {
 
 function buildButtonPayload(b: TemplateButton): MetaButtonPayload {
   switch (b.type) {
+    case 'FLOW':
+      return { type: 'FLOW', text: b.text, flow_id: b.flow_id };
     case 'QUICK_REPLY':
       return { type: 'QUICK_REPLY', text: b.text };
     case 'URL': {
