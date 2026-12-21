@@ -353,6 +353,18 @@ function validateNode(
       break;
     }
 
+    case "send_lead_form": {
+      const cfg = node.config as { flow_id?: string; body?: string; cta?: string; next_node_key?: string };
+      const problems: Array<[string, string]> = [];
+      if (!cfg.flow_id || !/^\d+$/.test(cfg.flow_id)) problems.push(["flow_id", "Select a published lead form."]);
+      if (!cfg.body?.trim() || cfg.body.length > 1024) problems.push(["body", "Enter a message up to 1024 characters."]);
+      if (!cfg.cta?.trim() || cfg.cta.length > 20) problems.push(["cta", "Enter a button label up to 20 characters."]);
+      if (!cfg.next_node_key || !knownKeys.has(cfg.next_node_key)) problems.push(["next_node_key", "Select a valid next node."]);
+      for (const [field, message] of problems)
+        issues.push({ severity: "error", scope: "node", node_key: node.node_key, field, message });
+      break;
+    }
+
     case "send_media": {
       const cfg = node.config as {
         media_type?: "image" | "video" | "document";
@@ -872,6 +884,7 @@ function outgoingEdges(node: NodeInput): string[] {
     case "start":
     case "send_message":
     case "send_media":
+    case "send_lead_form":
     case "collect_input":
     case "set_tag": {
       const cfg = node.config as { next_node_key?: string };

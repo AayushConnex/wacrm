@@ -34,6 +34,13 @@ export interface SendMessageNodeConfig {
   next_node_key: string;
 }
 
+export interface SendLeadFormNodeConfig {
+  flow_id: string;
+  body: string;
+  cta: string;
+  next_node_key: string;
+}
+
 export interface SendButtonsNodeConfig {
   text: string;
   /** Optional header / footer lines around the buttons. */
@@ -187,6 +194,7 @@ export type EndNodeConfig = Record<string, never>;
 export type FlowNodeConfig =
   | { node_type: "start"; config: StartNodeConfig }
   | { node_type: "send_message"; config: SendMessageNodeConfig }
+  | { node_type: "send_lead_form"; config: SendLeadFormNodeConfig }
   | { node_type: "send_buttons"; config: SendButtonsNodeConfig }
   | { node_type: "send_list"; config: SendListNodeConfig }
   | { node_type: "send_media"; config: SendMediaNodeConfig }
@@ -378,6 +386,7 @@ export const AUTO_ADVANCING_NODE_TYPES: ReadonlySet<string> = new Set([
   "start",
   "send_message",
   "send_media",
+  "send_lead_form",
   "condition",
   "set_tag",
 ]);

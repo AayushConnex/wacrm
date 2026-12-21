@@ -502,13 +502,15 @@ export type AutomationTriggerType =
   | 'time_based'
   /** Customer tapped a reply button / list row whose id matches; lets
    *  multi-step menus be chained across automations. */
-  | 'interactive_reply';
+  | 'interactive_reply'
+  | 'lead_form_submitted';
 
 export type AutomationStepType =
   | 'send_message'
   | 'send_buttons'
   | 'send_list'
   | 'send_template'
+  | 'send_lead_form'
   | 'add_tag'
   | 'remove_tag'
   | 'assign_conversation'
@@ -584,6 +586,12 @@ export interface SendTemplateStepConfig {
   variables?: Record<string, string>;
 }
 
+export interface SendLeadFormStepConfig {
+  flow_id: string;
+  body: string;
+  cta: string;
+}
+
 export interface TagStepConfig {
   tag_id: string;
 }
@@ -644,6 +652,7 @@ export type AutomationStepConfig =
   | SendButtonsStepConfig
   | SendListStepConfig
   | SendTemplateStepConfig
+  | SendLeadFormStepConfig
   | TagStepConfig
   | AssignConversationStepConfig
   | UpdateContactFieldStepConfig

@@ -73,6 +73,14 @@ function validateOne(step: StepLike, path: string, issues: ValidationIssue[]): v
       }
       break
     }
+    case 'send_lead_form':
+      if (typeof c.flow_id !== 'string' || !/^\d+$/.test(c.flow_id))
+        issues.push({ path: `${path}.flow_id`, message: 'Select a published lead form.' })
+      if (!nonEmpty(c.body) || (c.body as string).length > 1024)
+        issues.push({ path: `${path}.body`, message: 'Enter a message of up to 1024 characters.' })
+      if (!nonEmpty(c.cta) || (c.cta as string).length > 20)
+        issues.push({ path: `${path}.cta`, message: 'Enter a button label of up to 20 characters.' })
+      break
     case 'send_template':
       if (!nonEmpty(c.template_name)) {
         issues.push({ path: `${path}.template_name`, message: t('templateNameRequired') })

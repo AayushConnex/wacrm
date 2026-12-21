@@ -39,6 +39,7 @@ import {
   engineSendMedia,
   engineSendText,
 } from "./meta-send";
+import { engineSendLeadForm } from "@/lib/automations/meta-send";
 import { decideFallback, resolveFallbackPolicy } from "./fallback";
 import { addContactTagAndDispatch } from "@/lib/contacts/tag-events";
 import { removeContactTag } from "@/lib/contacts/tag-write";
@@ -56,6 +57,7 @@ import {
   type SendListNodeConfig,
   type SendMediaNodeConfig,
   type SendMessageNodeConfig,
+  type SendLeadFormNodeConfig,
   type SetTagNodeConfig,
   type StartNodeConfig,
   type KeywordTriggerConfig,
@@ -675,6 +677,27 @@ async function advanceFromNodeKey(
           detail: err instanceof Error ? err.message : String(err),
         });
         await endRun(db, run.id, "failed", "send_text_failed");
+        return { outcome: "completed" };
+      }
+      currentKey = cfg.next_node_key;
+      continue;
+    }
+    if (node.node_type === "send_lead_form") {
+      const cfg = node.config as unknown as SendLeadFormNodeConfig;
+      try {
+        const { whatsapp_message_id } = await engineSendLeadForm({
+          accountId: run.account_id, userId: run.user_id, conversationId: run.conversation_id!,
+          contactId: run.contact_id!, flowId: cfg.flow_id,
+          body: interpolateVars(cfg.body, run.vars), cta: cfg.cta,
+        });
+        await logEvent(db, run.id, "message_sent", node.node_key, {
+          node_type: "send_lead_form", whatsapp_message_id,
+        });
+      } catch (err) {
+        await logEvent(db, run.id, "error", node.node_key, {
+          reason: "send_lead_form_failed", detail: err instanceof Error ? err.message : String(err),
+        });
+        await endRun(db, run.id, "failed", "send_lead_form_failed");
         return { outcome: "completed" };
       }
       currentKey = cfg.next_node_key;
