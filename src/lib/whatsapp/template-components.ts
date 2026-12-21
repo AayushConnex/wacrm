@@ -14,7 +14,8 @@ import type { TemplatePayload } from './template-validators';
 import type { TemplateButton } from '@/types';
 
 export interface MetaComponent {
-  type: 'HEADER' | 'BODY' | 'FOOTER' | 'BUTTONS';
+  type: 'HEADER' | 'BODY' | 'FOOTER' | 'BUTTONS' | 'CAROUSEL';
+  cards?: { components: MetaComponent[] }[];
   format?: 'TEXT' | 'IMAGE' | 'VIDEO' | 'DOCUMENT';
   text?: string;
   buttons?: MetaButtonPayload[];
@@ -145,6 +146,23 @@ export function buildMetaTemplatePayload(
   if (footer) components.push(footer);
   const buttons = buildButtonsComponent(payload);
   if (buttons) components.push(buttons);
+  if (payload.carousel_cards) {
+    components.push({
+      type: 'CAROUSEL',
+      cards: payload.carousel_cards.map((card) => {
+        if (!card.media_handle) throw new Error('Carousel media upload handle is missing.');
+        const parts: MetaComponent[] = [
+          { type: 'HEADER', format: card.media_type === 'image' ? 'IMAGE' : 'VIDEO',
+            example: { header_handle: [card.media_handle] } },
+          { type: 'BODY', text: card.body_text },
+        ];
+        if (card.buttons.length) parts.push({
+          type: 'BUTTONS', buttons: card.buttons.map(buildButtonPayload),
+        });
+        return { components: parts };
+      }),
+    });
+  }
 
   return {
     name: payload.name,

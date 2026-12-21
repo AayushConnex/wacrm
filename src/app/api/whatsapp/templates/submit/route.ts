@@ -11,7 +11,7 @@ import {
   type TemplatePayload,
 } from '@/lib/whatsapp/template-validators'
 import { buildMetaTemplatePayload } from '@/lib/whatsapp/template-components'
-import { ensureMediaHeaderHandle } from '@/lib/whatsapp/template-header-handle'
+import { ensureCarouselMediaHandles, ensureMediaHeaderHandle } from '@/lib/whatsapp/template-header-handle'
 import { normalizeStatus } from '@/lib/whatsapp/template-status-normalize'
 import {
   isTemplatesDryRun,
@@ -185,6 +185,7 @@ export async function POST(request: Request) {
       // wrong type/size).
       try {
         await ensureMediaHeaderHandle(payload, accessToken, accountId)
+        await ensureCarouselMediaHandles(payload, accessToken, accountId)
       } catch (e) {
         return NextResponse.json(
           { error: e instanceof Error ? e.message : t('templates.headerUploadFailed') },

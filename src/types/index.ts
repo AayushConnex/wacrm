@@ -345,6 +345,16 @@ export type TemplateButton =
   | { type: 'PHONE_NUMBER'; text: string; phone_number: string }
   | { type: 'COPY_CODE'; text: string; example: string };
 
+export type CarouselButton = Extract<TemplateButton, { type: 'QUICK_REPLY' | 'URL' }>;
+
+export interface TemplateCarouselCard {
+  media_type: 'image' | 'video';
+  media_url?: string;
+  media_handle?: string;
+  body_text: string;
+  buttons: CarouselButton[];
+}
+
 export interface TemplateSampleValues {
   body?: string[];
   header?: string[];
@@ -363,6 +373,7 @@ export interface MessageTemplate {
   body_text: string;
   footer_text?: string;
   buttons?: TemplateButton[];
+  carousel_cards?: TemplateCarouselCard[];
   sample_values?: TemplateSampleValues;
   status?: MessageTemplateStatus;
   meta_template_id?: string;

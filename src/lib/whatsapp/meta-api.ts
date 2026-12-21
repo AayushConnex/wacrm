@@ -586,7 +586,13 @@ export async function sendTemplateMessage(
   }
 
   if (template) {
-    const components = buildSendComponents(template, {
+    const resolvedTemplate = template.carousel_cards?.length
+      ? { ...template, carousel_cards: await Promise.all(template.carousel_cards.map(async (card) => ({
+          ...card,
+          media_url: card.media_url ? await resolveMetaMediaLink(card.media_url, accountId) : undefined,
+        }))) }
+      : template
+    const components = buildSendComponents(resolvedTemplate, {
       // Legacy callers pass body values in `params`; fold them into
       // `messageParams.body` so the new path covers them too.
       body: messageParams?.body ?? params,
