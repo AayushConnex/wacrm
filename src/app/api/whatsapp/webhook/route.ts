@@ -34,6 +34,7 @@ import {
   isTemplateWebhookField,
 } from '@/lib/whatsapp/template-webhook'
 import { applyMessageStatus } from '@/lib/whatsapp/message-status-sync'
+import { captureLead } from '@/lib/whatsapp/leads/capture'
 
 // The `after()` callback in POST runs within this route's max duration.
 // Inbound processing can fan out to per-media Meta verification calls, so
@@ -85,7 +86,8 @@ interface WhatsAppMessage {
    * to advance the per-contact run.
    */
   interactive?: {
-    type: 'button_reply' | 'list_reply'
+    type: 'button_reply' | 'list_reply' | 'nfm_reply'
+    nfm_reply?: { name?: string; body?: string; response_json?: string }
     button_reply?: { id: string; title: string }
     list_reply?: { id: string; title: string; description?: string }
   }
@@ -266,6 +268,36 @@ export async function POST(request: Request) {
     body = JSON.parse(rawBody)
   } catch {
     return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 })
+  }
+
+  // Persist native form responses before acknowledging Meta. A failed write
+  // must be retried. The ordinary inbox processing can still run after ack.
+  try {
+    for (const entry of body.entry ?? []) {
+      for (const change of entry.changes ?? []) {
+        const value = change.value
+        const leads = (value?.messages ?? []).filter(
+          (m) => m.type === 'interactive' && m.interactive?.type === 'nfm_reply'
+        )
+        if (!leads.length) continue
+        const phoneId = value.metadata?.phone_number_id
+        if (!phoneId) continue
+        const { data: configs, error } = await supabaseAdmin().from('whatsapp_config')
+          .select('account_id').eq('phone_number_id', phoneId)
+        if (error) throw new Error('Could not resolve lead account')
+        if (configs?.length !== 1) continue
+        for (const message of leads) {
+          const contact = value.contacts?.find((c) =>
+            (!!message.from && c.wa_id === message.from) ||
+            (!!message.from_user_id && c.user_id === message.from_user_id)
+          )
+          await captureLead(supabaseAdmin(), configs[0].account_id, message, contact?.profile?.name)
+        }
+      }
+    }
+  } catch {
+    console.error('[webhook] lead capture failed; requesting retry')
+    return NextResponse.json({ error: 'Lead capture failed' }, { status: 503 })
   }
 
   // Process AFTER the response so we ack Meta within their ~20s timeout
@@ -1157,6 +1189,9 @@ async function parseMessageContent(
       return { ...empty, contentText: message.reaction?.emoji || null }
 
     case 'interactive': {
+      if (message.interactive?.type === 'nfm_reply') {
+        return { ...empty, contentText: '[WhatsApp form submitted]' }
+      }
       // The customer tapped a reply button or a list row on a message
       // we previously sent. Meta delivers `interactive.button_reply` for
       // 3-button messages and `interactive.list_reply` for list messages.
