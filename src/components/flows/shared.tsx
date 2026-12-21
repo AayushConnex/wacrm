@@ -46,6 +46,7 @@ export type NodeType =
   | 'send_buttons'
   | 'send_list'
   | 'send_media'
+  | 'send_lead_form'
   | 'collect_input'
   | 'condition'
   | 'set_tag'
@@ -121,6 +122,9 @@ export const NODE_META: Record<
     color: 'text-indigo-400',
     category: 'messaging',
   },
+  send_lead_form: {
+    slugSeed: 'Send lead form', icon: Inbox, color: 'text-teal-400', category: 'messaging',
+  },
   send_media: {
     slugSeed: 'Send media',
     icon: Paperclip,
@@ -191,6 +195,7 @@ const NODE_HUE: Record<NodeType, { l: number; c: number; h: number }> = {
   send_message: { l: 0.6, c: 0.18, h: 293 }, // violet — the workhorse
   send_buttons: { l: 0.62, c: 0.16, h: 254 }, // cobalt
   send_list: { l: 0.62, c: 0.15, h: 277 }, // indigo
+  send_lead_form: { l: 0.65, c: 0.1, h: 185 },
   send_media: { l: 0.65, c: 0.12, h: 210 }, // sky
   collect_input: { l: 0.65, c: 0.1, h: 185 }, // teal — capture
   condition: { l: 0.72, c: 0.15, h: 65 }, // amber — a fork in the road
@@ -304,6 +309,8 @@ export function summarizeNode(
     case 'start':
     case 'end':
       return null;
+    case 'send_lead_form':
+      return typeof cfg.body === 'string' ? truncate(cfg.body) : null;
     case 'send_message': {
       const text = typeof cfg.text === 'string' ? cfg.text : '';
       return text.length > 0 ? truncate(text) : null;

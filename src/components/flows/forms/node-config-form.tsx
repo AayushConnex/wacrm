@@ -48,6 +48,7 @@ import {
 import { cn } from "@/lib/utils";
 import { uploadAccountMedia, MEDIA_MAX_BYTES } from "@/lib/storage/upload-media";
 import { slugify, type BuilderNode } from "../shared";
+import { LeadFormField } from "./lead-form-field";
 import { NextNodeRow, NodeKeySelect, TextRow } from "./fields";
 
 interface NodeConfigFormProps {
@@ -64,6 +65,7 @@ export function NodeConfigForm({
   onUpdateConfig,
 }: NodeConfigFormProps) {
   const t = useTranslations("Flows.builder.form");
+  const lead = useTranslations("Automations.builder.leadForms");
   const cfg = node.config;
   switch (node.node_type) {
     case "start":
@@ -96,6 +98,18 @@ export function NodeConfigForm({
         </>
       );
 
+    case "send_lead_form":
+      return <>
+        <LeadFormField value={(cfg.flow_id as string) ?? ""} onChange={(flow_id) => onUpdateConfig({ flow_id })} />
+        <TextRow label={lead("message")} value={(cfg.body as string) ?? ""}
+          onChange={(body) => onUpdateConfig({ body })} rows={3} />
+        <TextRow label={lead("button")} value={(cfg.cta as string) ?? ""}
+          onChange={(cta) => onUpdateConfig({ cta })} />
+        <p className="text-xs text-muted-foreground">{lead("window")}</p>
+        <NextNodeRow value={(cfg.next_node_key as string) ?? ""} allNodes={allNodes}
+          currentKey={node.node_key} onChange={(next_node_key) => onUpdateConfig({ next_node_key })}
+          label={t("advancesTo")} />
+      </>;
     case "send_buttons":
       return (
         <SendButtonsForm

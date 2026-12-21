@@ -32,6 +32,7 @@ export const TRIGGER_META: Record<AutomationTriggerType, TriggerMeta> = {
   time_based: {
     pillClass: 'border-slate-500/30 bg-slate-500/10 text-muted-foreground',
   },
+  lead_form_submitted: { pillClass: 'border-teal-500/30 bg-teal-500/10 text-teal-300' },
   interactive_reply: {
     pillClass: 'border-pink-500/30 bg-pink-500/10 text-pink-300',
   },

@@ -1208,7 +1208,17 @@
       "daysAgo": "hace {n}d"
     },
     "builder": {
+      "leadForms": {
+        "label": "Lead form",
+        "select": "Select a published form",
+        "any": "Any lead form",
+        "message": "Message to customer",
+        "button": "Button label",
+        "window": "Free-form WhatsApp forms require an open 24-hour customer service window.",
+        "loadFailed": "Could not load lead forms."
+      },
       "steps": {
+        "send_lead_form": "Send lead form",
         "send_message": "Enviar mensaje",
         "send_buttons": "Enviar botones",
         "send_list": "Enviar lista",
@@ -1224,6 +1234,10 @@
         "close_conversation": "Cerrar conversación"
       },
       "triggers": {
+        "lead_form_submitted": {
+          "label": "Lead form submitted",
+          "hint": "When a customer submits the selected form, or any form if none is selected"
+        },
         "new_message_received": {
           "label": "Nuevo mensaje recibido",
           "hint": "Cualquier mensaje entrante"
@@ -1547,6 +1561,10 @@
         "flow": "Control de flujo"
       },
       "nodes": {
+        "send_lead_form": {
+          "label": "Send lead form",
+          "blurb": "Sends a published WhatsApp lead form"
+        },
         "start": {
           "label": "Inicio",
           "blurb": "Punto de entrada del flujo"
@@ -1779,6 +1797,7 @@
       }
     },
     "templates": {
+      "connexSoulPreset": "ConnexSoul carousel",
       "title": "Plantillas de mensaje",
       "description": "Crea plantillas y envíalas a Meta para su aprobación. Usa \"Sincronizar desde Meta\" para traer plantillas aprobadas en otro lugar.",
       "syncFromMeta": "Sincronizar desde Meta",

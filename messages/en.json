@@ -1208,11 +1208,21 @@
       "daysAgo": "{n}d ago"
     },
     "builder": {
+      "leadForms": {
+        "label": "Lead form",
+        "select": "Select a published form",
+        "any": "Any lead form",
+        "message": "Message to customer",
+        "button": "Button label",
+        "window": "Free-form WhatsApp forms require an open 24-hour customer service window.",
+        "loadFailed": "Could not load lead forms."
+      },
       "steps": {
         "send_message": "Send Message",
         "send_buttons": "Send Buttons",
         "send_list": "Send List",
         "send_template": "Send Template",
+        "send_lead_form": "Send lead form",
         "add_tag": "Add Tag",
         "remove_tag": "Remove Tag",
         "assign_conversation": "Assign Conversation",
@@ -1224,6 +1234,10 @@
         "close_conversation": "Close Conversation"
       },
       "triggers": {
+        "lead_form_submitted": {
+          "label": "Lead form submitted",
+          "hint": "When a customer submits the selected form, or any form if none is selected"
+        },
         "new_message_received": {
           "label": "New Message Received",
           "hint": "Any incoming message"
@@ -1547,6 +1561,10 @@
         "flow": "Flow control"
       },
       "nodes": {
+        "send_lead_form": {
+          "label": "Send lead form",
+          "blurb": "Sends a published WhatsApp lead form"
+        },
         "start": {
           "label": "Start",
           "blurb": "Entry point of the flow"
@@ -1779,6 +1797,7 @@
       }
     },
     "templates": {
+      "connexSoulPreset": "ConnexSoul carousel",
       "title": "Message templates",
       "description": "Create templates and submit them to Meta for approval. Use \"Sync from Meta\" to pull templates approved elsewhere.",
       "syncFromMeta": "Sync from Meta",

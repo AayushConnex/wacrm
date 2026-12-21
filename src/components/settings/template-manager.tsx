@@ -34,6 +34,7 @@ import { Badge } from '@/components/ui/badge';
 import { useTranslations } from 'next-intl';
 import { Card, CardContent } from '@/components/ui/card';
 import { SettingsPanelHead } from './settings-panel-head';
+import { buildConnexSoulCards, connexSoulCarousel, connexSoulImages } from '@/lib/whatsapp/connexsoul-carousel';
 import { CarouselCardEditor, newCarouselCard } from './carousel-card-editor';
 import {
   Dialog,
@@ -147,7 +148,10 @@ export function TemplateManager() {
   const [search, setSearch] = useState('');
   const [formatFilter, setFormatFilter] = useState<'all' | 'carousel' | 'standard'>('all');
   const [dialogOpen, setDialogOpen] = useState(false);
+  useEffect(() => { presetUrls.current = null }, [accountId]);
   const [submitting, setSubmitting] = useState(false);
+  const [loadingPreset, setLoadingPreset] = useState(false);
+  const presetUrls = useRef<string[] | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [form, setForm] = useState<TemplateFormData>(emptyForm);
   // Non-null when the dialog is editing an existing row — switches the
@@ -270,6 +274,38 @@ export function TemplateManager() {
     setEditingId(null);
     setForm(emptyForm);
     setDialogOpen(true);
+  }
+
+  async function openConnexSoulPreset() {
+    if (loadingPreset) return;
+    setLoadingPreset(true);
+    try {
+      if (!presetUrls.current) {
+        const urls: string[] = [];
+        // Upload in pairs to keep the account storage requests bounded.
+        for (let i = 0; i < connexSoulImages.length; i += 2) {
+          const pair = await Promise.all(connexSoulImages.slice(i, i + 2).map(async (name) => {
+            const response = await fetch('/carousels/connexsoul/' + name);
+            if (!response.ok) throw new Error('Could not load carousel artwork');
+            const file = new File([await response.blob()], name, { type: 'image/png' });
+            return (await uploadAccountMedia('chat-media', file)).mediaUrl;
+          }));
+          urls.push(...pair);
+        }
+        presetUrls.current = urls;
+      }
+      setEditingId(null);
+      setForm({
+        ...emptyForm, name: connexSoulCarousel.name, language: connexSoulCarousel.language,
+        body_text: connexSoulCarousel.body, body_samples: [connexSoulCarousel.sample],
+        carousel_cards: buildConnexSoulCards(presetUrls.current),
+      });
+      setDialogOpen(true);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not load carousel');
+    } finally {
+      setLoadingPreset(false);
+    }
   }
 
   async function handleSubmit() {
@@ -547,6 +583,9 @@ export function TemplateManager() {
             >
               <RefreshCw className={`size-4 ${syncing ? 'animate-spin' : ''}`} />
               {syncing ? t('syncing') : t('syncFromMeta')}
+            </Button>
+            <Button variant="outline" onClick={openConnexSoulPreset} disabled={loadingPreset}>
+              {loadingPreset ? t('syncing') : t('connexSoulPreset')}
             </Button>
             <Button onClick={openCreate}>
               <Plus className="size-4" />

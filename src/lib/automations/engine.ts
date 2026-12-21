@@ -11,6 +11,7 @@ import type {
   SendButtonsStepConfig,
   SendListStepConfig,
   SendTemplateStepConfig,
+  SendLeadFormStepConfig,
   SendWebhookStepConfig,
   TagStepConfig,
   UpdateContactFieldStepConfig,
@@ -21,7 +22,7 @@ import type {
 import { supabaseAdmin } from './admin-client'
 import { addContactTagIfAbsent } from '@/lib/contacts/tag-write'
 import { MAX_TAG_CHAIN_DEPTH, getTagChainDepth } from '@/lib/contacts/tag-chain'
-import { engineSendText, engineSendTemplate, engineSendInteractive } from './meta-send'
+import { engineSendText, engineSendTemplate, engineSendInteractive, engineSendLeadForm } from './meta-send'
 import { validateInteractivePayload } from '@/lib/whatsapp/interactive'
 import { isDeliverableUrl } from '@/lib/webhooks/ssrf'
 import { isBlockedDestinationError, pinnedFetch } from '@/lib/webhooks/pinned-fetch'
@@ -48,6 +49,7 @@ export interface AutomationContext {
   agent_id?: string
   /** Button / list-row id the customer tapped, for interactive_reply. */
   interactive_reply_id?: string
+  lead_form_key?: string
 }
 
 export interface DispatchInput {
@@ -804,6 +806,18 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
       return `interactive sent via Meta (${whatsapp_message_id})`
     }
 
+    case 'send_lead_form': {
+      const cfg = step.step_config as SendLeadFormStepConfig
+      if (!args.contactId) throw new Error(tErr('needsContact', { step: 'send_lead_form' }))
+      const conversationId = await resolveConversationId(args)
+      const { whatsapp_message_id } = await engineSendLeadForm({
+        accountId: args.automation.account_id, userId: args.automation.user_id,
+        conversationId, contactId: args.contactId, flowId: cfg.flow_id ?? '',
+        body: interpolate(cfg.body ?? '', args), cta: cfg.cta ?? '',
+      })
+      return `lead form sent via Meta (${whatsapp_message_id})`
+    }
+
     case 'send_template': {
       const cfg = step.step_config as SendTemplateStepConfig
       if (!args.contactId) throw new Error(tErr('needsContact', { step: 'send_template' }))
@@ -1147,6 +1161,11 @@ export function triggerMatches(automation: Automation, ctx: AutomationContext | 
       return false
     }
     return cfg.reply_ids.includes(replyId)
+  }
+
+  if (automation.trigger_type === 'lead_form_submitted') {
+    const cfg = automation.trigger_config as { form_key?: string }
+    return Boolean(ctx?.lead_form_key && (!cfg?.form_key || cfg.form_key === ctx.lead_form_key))
   }
 
   if (automation.trigger_type === 'tag_added') {

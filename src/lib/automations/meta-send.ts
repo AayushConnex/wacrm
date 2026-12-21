@@ -1,4 +1,5 @@
-import { sendTextMessage, sendTemplateMessage } from '@/lib/whatsapp/meta-api'
+import { randomUUID } from 'node:crypto'
+import { sendNativeFlow, sendTextMessage, sendTemplateMessage } from '@/lib/whatsapp/meta-api'
 import type { InteractiveMessagePayload } from '@/lib/whatsapp/interactive'
 import {
   engineSendInteractiveButtons,
@@ -63,6 +64,41 @@ export async function engineSendTemplate(
   args: SendTemplateArgs,
 ): Promise<{ whatsapp_message_id: string }> {
   return sendViaMeta({ ...args, kind: 'template' })
+}
+
+/** Send a published native WhatsApp form in an open customer service window. */
+export async function engineSendLeadForm(args: {
+  accountId: string; userId: string; conversationId: string; contactId: string
+  flowId: string; body: string; cta: string
+}): Promise<{ whatsapp_message_id: string }> {
+  if (!/^\d+$/.test(args.flowId) || !args.body.trim() || args.body.length > 1024 ||
+    !args.cta.trim() || args.cta.length > 20) throw new Error('Invalid lead form configuration')
+  const db = supabaseAdmin()
+  const [recipient, formResult, configResult] = await Promise.all([
+    resolveEngineRecipient(db, args),
+    db.from('whatsapp_lead_forms').select('status').eq('account_id', args.accountId)
+      .eq('meta_flow_id', args.flowId).maybeSingle(),
+    db.from('whatsapp_config').select('phone_number_id, access_token')
+      .eq('account_id', args.accountId).single(),
+  ])
+  if (formResult.error || formResult.data?.status !== 'PUBLISHED')
+    throw new Error('Select a published lead form from this account')
+  if (configResult.error || !configResult.data) throw new Error(t('send.notConfigured'))
+  const config = configResult.data
+  const accessToken = decrypt(config.access_token)
+  const id = await sendWithPhoneVariants(db, recipient, async (to) => {
+    const sent = await sendNativeFlow({
+      phoneNumberId: config.phone_number_id, accessToken, to, flowId: args.flowId,
+      token: 'wacrm:' + args.flowId + ':' + randomUUID(), body: args.body.trim(), cta: args.cta.trim(),
+    })
+    return sent.messageId
+  })
+  await persistBotMessage(db, {
+    accountId: args.accountId, conversationId: args.conversationId,
+    row: { content_type: 'interactive', content_text: args.body.trim() + ' [Lead form]', message_id: id, status: 'sent' },
+    lastMessageText: args.body.trim() + ' [Lead form]',
+  })
+  return { whatsapp_message_id: id }
 }
 
 interface SendInteractiveArgs {

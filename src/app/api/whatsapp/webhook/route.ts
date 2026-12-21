@@ -34,6 +34,7 @@ import {
   isTemplateWebhookField,
 } from '@/lib/whatsapp/template-webhook'
 import { applyMessageStatus } from '@/lib/whatsapp/message-status-sync'
+import { parseLeadResponse } from '@/lib/whatsapp/leads/response'
 import { captureLead } from '@/lib/whatsapp/leads/capture'
 
 // The `after()` callback in POST runs within this route's max duration.
@@ -875,7 +876,10 @@ async function processMessage(
   // no active flows take the runner's early-exit "no_match" path
   // basically for free (one indexed SELECT for the active run).
   // ============================================================
-  const flowResult = await dispatchInboundToFlows({
+  // A native form submission is structured data. It must not be consumed
+  // as a free-text answer by an active flow or a waiting automation.
+  const leadResponse = message.type === 'interactive' ? parseLeadResponse(message.interactive) : null
+  const flowResult = leadResponse ? { consumed: false } : await dispatchInboundToFlows({
     accountId,
     userId: configOwnerUserId,
     contactId: contactRecord.id,
@@ -912,7 +916,7 @@ async function processMessage(
   // BEFORE the trigger dispatch so the message that parks a run can
   // never also resume it. Flows still win: only checked if no flow
   // consumed the message. Never throws.
-  const automationConsumed = flowConsumed
+  const automationConsumed = flowConsumed || leadResponse
     ? false
     : await resumeAwaitingReply({
         accountId,
@@ -931,7 +935,16 @@ async function processMessage(
     | 'new_message_received'
     | 'keyword_match'
     | 'interactive_reply'
+    | 'lead_form_submitted'
   )[] = []
+  let leadFormKey: string | undefined
+  if (leadResponse) {
+    const { data, error } = await supabaseAdmin().from('whatsapp_lead_submissions')
+      .select('form_key').eq('account_id', accountId).eq('message_id', message.id).maybeSingle()
+    if (error) console.error('[leads] could not resolve submitted form:', error)
+    leadFormKey = data?.form_key ?? undefined
+    if (leadFormKey) automationTriggers.push('lead_form_submitted')
+  }
   // Content-level triggers are suppressed when a flow or a waiting
   // automation consumed the message — see the comment blocks above.
   if (!contentConsumed) {
@@ -960,7 +973,33 @@ async function processMessage(
   // logging zero steps. `runAutomationsForTrigger` owns its own try/catch
   // and never throws; the `.catch` is belt-and-braces so one trigger
   // type's failure can't skip the rest of the loop.
+  // Look up active trigger types once to avoid repeated database round trips
+  // for triggers with no matching automation. Keep the dispatch order and
+  // fall back to the original loop if the lookup fails.
+  let activeTriggerTypes: Set<string> | null = null
+  if (automationTriggers.length > 1) {
+    try {
+      const { data: activeTriggers, count, error: triggerLookupError } = await supabaseAdmin()
+        .from('automations')
+        .select('trigger_type', { count: 'exact' })
+        .eq('account_id', accountId)
+        .eq('is_active', true)
+        .in('trigger_type', automationTriggers)
+
+      if (triggerLookupError) {
+        console.error('[automations] active trigger lookup failed:', triggerLookupError)
+      } else if (count !== null && count === (activeTriggers?.length ?? 0)) {
+        // A server row limit may truncate the result. In that case keep the
+        // full loop so no active trigger is skipped.
+        activeTriggerTypes = new Set((activeTriggers ?? []).map((row: { trigger_type: string }) => row.trigger_type))
+      }
+    } catch (error) {
+      console.error('[automations] active trigger lookup failed:', error)
+    }
+  }
+
   for (const triggerType of automationTriggers) {
+    if (activeTriggerTypes && !activeTriggerTypes.has(triggerType)) continue
     await runAutomationsForTrigger({
       accountId,
       triggerType,
@@ -971,6 +1010,7 @@ async function processMessage(
         // Only set on interactive taps; drives the interactive_reply
         // trigger's exact-id match.
         interactive_reply_id: interactiveReplyId ?? undefined,
+        lead_form_key: leadFormKey,
       },
     }).catch((err) => console.error('[automations] dispatch failed:', err))
   }
@@ -980,7 +1020,7 @@ async function processMessage(
   // the account has enabled it. Awaited inside `after()` (same reason as
   // the webhook dispatch below); `dispatchInboundToAiReply` owns its
   // eligibility gates + try/catch and never throws.
-  if (!contentConsumed && !interactiveReplyId && inboundText.trim()) {
+  if (!contentConsumed && !interactiveReplyId && !leadResponse && inboundText.trim()) {
     await dispatchInboundToAiReply({
       accountId,
       conversationId: conversation.id,

@@ -159,6 +159,8 @@ export function defaultConfigFor(type: NodeType): Record<string, unknown> {
   switch (type) {
     case "start":
       return { next_node_key: "" };
+    case "send_lead_form":
+      return { flow_id: "", body: "", cta: "Open form", next_node_key: "" };
     case "send_message":
       return { text: "", next_node_key: "" };
     case "send_buttons":

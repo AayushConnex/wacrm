@@ -124,6 +124,7 @@ const STEP_META: Record<AutomationStepType, StepMeta> = {
   send_message: { label: "send_message", icon: MessageSquare, border: "border-l-primary" },
   send_buttons: { label: "send_buttons", icon: MousePointerClick, border: "border-l-primary" },
   send_list: { label: "send_list", icon: List, border: "border-l-primary" },
+  send_lead_form: { label: "send_lead_form", icon: FileText, border: "border-l-primary" },
   send_template: { label: "send_template", icon: FileText, border: "border-l-primary" },
   add_tag: { label: "add_tag", icon: Tag, border: "border-l-primary" },
   remove_tag: { label: "remove_tag", icon: TagIcon, border: "border-l-primary" },
@@ -141,6 +142,7 @@ const ADDABLE_STEPS: AutomationStepType[] = [
   "send_buttons",
   "send_list",
   "send_template",
+  "send_lead_form",
   "add_tag",
   "remove_tag",
   "assign_conversation",
@@ -157,6 +159,7 @@ const TRIGGER_OPTIONS: { value: AutomationTriggerType }[] = [
   { value: "first_inbound_message" },
   { value: "keyword_match" },
   { value: "interactive_reply" },
+  { value: "lead_form_submitted" },
   { value: "new_contact_created" },
   { value: "conversation_assigned" },
   { value: "tag_added" },
@@ -198,6 +201,8 @@ function blankConfig(type: AutomationStepType): Record<string, unknown> {
       return toStepConfig(blankButtonsPayload())
     case "send_list":
       return toStepConfig(blankListPayload())
+    case "send_lead_form":
+      return { flow_id: "", body: "", cta: "Open form" }
     case "send_template":
       return { template_name: "", language: "en_US" }
     case "add_tag":
@@ -239,6 +244,7 @@ interface AutomationResources {
   customFields: CustomField[]
   pipelines: PipelineOption[]
   stages: PipelineStageOption[]
+  leadForms: { meta_flow_id: string; name: string; status: string }[]
 }
 
 interface PipelineOption {
@@ -260,6 +266,7 @@ const ResourcesContext = createContext<AutomationResources>({
   customFields: [],
   pipelines: [],
   stages: [],
+  leadForms: [],
 })
 
 function useResources(): AutomationResources {
@@ -273,6 +280,7 @@ function ResourcesProvider({ children }: { children: ReactNode }) {
   const [customFields, setCustomFields] = useState<CustomField[]>([])
   const [pipelines, setPipelines] = useState<PipelineOption[]>([])
   const [stages, setStages] = useState<PipelineStageOption[]>([])
+  const [leadForms, setLeadForms] = useState<AutomationResources["leadForms"]>([])
 
   useEffect(() => {
     let cancelled = false
@@ -306,6 +314,17 @@ function ResourcesProvider({ children }: { children: ReactNode }) {
       setStages((stagesRes.data as PipelineStageOption[] | null) ?? [])
     })()
 
+    void (async () => {
+      try {
+        const res = await fetch("/api/whatsapp/lead-forms", { cache: "no-store" })
+        if (!res.ok) return
+        const json = await res.json() as { forms?: AutomationResources["leadForms"] }
+        if (!cancelled) setLeadForms(json.forms ?? [])
+      } catch {
+        // The picker shows an empty list when forms cannot be loaded.
+      }
+    })()
+
     // Members go through the API so we inherit its email-visibility
     // rules (agents/viewers don't see emails). Unreachable on older
     // deployments → pickers fall back to a raw agent-id input.
@@ -327,11 +346,28 @@ function ResourcesProvider({ children }: { children: ReactNode }) {
 
   return (
     <ResourcesContext.Provider
-      value={{ tags, members, templates, customFields, pipelines, stages }}
+      value={{ tags, members, templates, customFields, pipelines, stages, leadForms }}
     >
       {children}
     </ResourcesContext.Provider>
   )
+}
+
+function LeadFormSelect({ value, onChange, trigger = false, t }: {
+  value: string; onChange: (value: string) => void; trigger?: boolean
+  t: ReturnType<typeof useTranslations>
+}) {
+  const { leadForms } = useResources()
+  const forms = trigger ? leadForms : leadForms.filter((form) => form.status === "PUBLISHED")
+  const optionValue = (id: string) => trigger ? "meta:" + id : id
+  return <select className={SELECT_CLASS} value={value} onChange={(e) => onChange(e.target.value)}>
+    <option value="">{trigger ? t("leadForms.any") : t("leadForms.select")}</option>
+    {forms.map((form) => <option key={form.meta_flow_id} value={optionValue(form.meta_flow_id)}>
+      {form.name} ({form.status})
+    </option>)}
+    {value && !forms.some((form) => optionValue(form.meta_flow_id) === value) &&
+      <option value={value}>{value}</option>}
+  </select>
 }
 
 const SELECT_CLASS =
@@ -875,6 +911,12 @@ function TriggerCard({
                 onChange={onConfigChange}
                 t={t}
               />
+            )}
+            {type === "lead_form_submitted" && (
+              <FieldBlock label={t("leadForms.label")}>
+                <LeadFormSelect trigger value={(config.form_key as string) ?? ""}
+                  onChange={(form_key) => onConfigChange({ ...config, form_key })} t={t} />
+              </FieldBlock>
             )}
             {type === "interactive_reply" && (
               <InteractiveReplyConfig config={config} onChange={onConfigChange} t={t} />
@@ -1448,6 +1490,22 @@ function StepEditor({
           </label>
         </>
       )
+    case "send_lead_form":
+      return <>
+        <FieldBlock label={t("leadForms.label")}>
+          <LeadFormSelect value={(cfg.flow_id as string) ?? ""}
+            onChange={(flow_id) => set({ flow_id })} t={t} />
+        </FieldBlock>
+        <FieldBlock label={t("leadForms.message")}>
+          <Textarea value={(cfg.body as string) ?? ""} maxLength={1024}
+            onChange={(e) => set({ body: e.target.value })} />
+        </FieldBlock>
+        <FieldBlock label={t("leadForms.button")}>
+          <Input value={(cfg.cta as string) ?? ""} maxLength={20}
+            onChange={(e) => set({ cta: e.target.value })} />
+        </FieldBlock>
+        <p className="text-xs text-muted-foreground">{t("leadForms.window")}</p>
+      </>
     case "send_template":
       return (
         <SendTemplateFields
@@ -1625,6 +1683,8 @@ function previewFor(
         ? t("preview.withWaitForReply", { preview })
         : preview
     }
+    case "send_lead_form":
+      return (step.step_config.body as string) || t("leadForms.select")
     case "send_template":
       return (step.step_config.template_name as string) || t("preview.pickTemplate")
     case "wait": {
