@@ -10,6 +10,9 @@ import { useCan } from '@/hooks/use-can'
 import type { LeadForm, LeadRow } from '@/lib/whatsapp/leads/export'
 import type { LeadField } from '@/lib/whatsapp/leads/forms'
 import { displayAnswer } from '@/lib/whatsapp/leads/response'
+import type { VisualChanges, VisualScreen } from '@/lib/whatsapp/leads/visual-editor'
+import type { BuilderEdits, BuilderForm } from '@/lib/whatsapp/leads/visual-builder'
+import { VisualFormEditor } from './visual-form-editor'
 
 type Data = { forms: LeadForm[]; leads: LeadRow[]; total: number; counts: { form_key: string; total: number }[] }
 type Modal = 'create' | 'edit' | 'send' | 'mapping' | 'detail' | null
@@ -41,8 +44,11 @@ export default function LeadFormsPage() {
   const [name, setName] = useState('')
   const [fields, setFields] = useState<LeadField[]>([field('Full name'), field('Email', 'email'), field('Mobile number', 'phone')])
   const [editStatus, setEditStatus] = useState('')
-  const [rawMode, setRawMode] = useState(false)
-  const [rawJson, setRawJson] = useState('')
+  const [screens, setScreens] = useState<VisualScreen[]>([])
+  const [changes, setChanges] = useState<VisualChanges>({})
+  const [builders, setBuilders] = useState<BuilderForm[]>([])
+  const [builderEdits, setBuilderEdits] = useState<BuilderEdits>({})
+  const [formRevision, setFormRevision] = useState('')
   const [templates, setTemplates] = useState('')
   const [phone, setPhone] = useState('')
   const [message, setMessage] = useState('Please complete this form.')
@@ -80,7 +86,7 @@ export default function LeadFormsPage() {
     finally { setBusy(false) }
   }
   function openCreate() {
-    setRawMode(false); setName(''); setFields([field('Full name'), field('Email', 'email'), field('Mobile number', 'phone')]); setModal('create')
+    setName(''); setFields([field('Full name'), field('Email', 'email'), field('Mobile number', 'phone')]); setModal('create')
   }
   async function openEdit(form: LeadForm) {
     const res = await fetch('/api/whatsapp/lead-forms/' + form.meta_flow_id, { cache: 'no-store' })
@@ -89,19 +95,18 @@ export default function LeadFormsPage() {
     setSelected(form)
     setEditStatus(json.status)
     setName(json.status === 'PUBLISHED' ? (String(json.name).slice(0, 75) + ' copy') : String(json.name))
-    setRawMode(!Array.isArray(json.fields))
-    setRawJson(JSON.stringify(json.json, null, 2))
+    setScreens(Array.isArray(json.visual) ? json.visual : [])
+    setBuilders(Array.isArray(json.builders) ? json.builders : [])
+    setBuilderEdits({})
+    setFormRevision(String(json.revision))
+    setChanges({})
     setFields(Array.isArray(json.fields) ? json.fields : [])
     setModal('edit')
   }
   async function saveEdit() {
     if (!selected) return
-    let definition: unknown
-    if (rawMode) {
-      try { definition = JSON.parse(rawJson) } catch { throw new Error('Enter valid JSON before saving.') }
-    }
     const result = await post('/api/whatsapp/lead-forms/' + selected.meta_flow_id,
-      { name, ...(rawMode ? { json: definition } : { fields }) })
+      { name, changes, builders: builderEdits, revision: formRevision })
     toast.success(result.cloned ? 'Editable draft copy created' : 'Draft saved')
     setModal(null); reload()
   }
@@ -198,13 +203,12 @@ export default function LeadFormsPage() {
           <DialogHeader><DialogTitle>{modal === 'edit' ? 'Edit WhatsApp lead form' : 'Create WhatsApp lead form'}</DialogTitle>
             <DialogDescription>{modal === 'edit' && editStatus === 'PUBLISHED'
               ? 'Saving creates a new draft copy. The published form and its existing links stay unchanged. Publish the copy and update its links when ready.'
-              : rawMode && modal === 'edit' ? 'This form uses a custom layout. Edit its JSON carefully to preserve its structure.'
+              : modal === 'edit' ? 'Update the questions and content below.'
               : 'Build a form with text, contact details and choices. Changes are saved as a draft in Meta.'}</DialogDescription></DialogHeader>
           <label className={labelClass}>Form name<Input value={name} maxLength={80} onChange={e => setName(e.target.value)} placeholder="Creator registration" /></label>
-          {modal === 'edit' && rawMode ? <label className={labelClass}>Flow JSON
-            <textarea className="min-h-64 w-full rounded-md border bg-background p-3 font-mono text-xs"
-              value={rawJson} onChange={e => setRawJson(e.target.value)} />
-          </label> : <>
+          {modal === 'edit' ? <VisualFormEditor screens={screens} changes={changes} builders={builders} edits={builderEdits}
+            onQuestions={(id, questions) => setBuilderEdits(old => ({ ...old, [id]: questions }))}
+            onChange={(id, value) => setChanges(old => ({ ...old, [id]: value }))} /> : <>
           <div className="space-y-3">{fields.map((f, i) => <div key={i} className="space-y-2 rounded-md border p-3">
             <div className="flex justify-between"><span className="text-sm font-medium">Question {i + 1}</span>
               <button className="text-xs text-destructive" disabled={fields.length === 1} onClick={() => setFields(old => old.filter((_, n) => n !== i))}>Remove</button></div>
@@ -217,7 +221,10 @@ export default function LeadFormsPage() {
           </div>)}</div>
           <Button variant="outline" disabled={fields.length >= 10} onClick={() => setFields(old => [...old, field()])}>Add question</Button>
           </>}
-          <DialogFooter><Button disabled={busy || !name.trim() || (!rawMode && fields.some(f => !f.label.trim()))} onClick={() => action(async () => {
+          <DialogFooter><Button disabled={busy || !name.trim() || (modal === 'create' && fields.some(f => !f.label.trim())) ||
+            (modal === 'edit' && (Object.values(changes).some(v => typeof v === 'string' && !v.trim()) ||
+              Object.values(builderEdits).some(qs => qs.some(q => !q.label.trim() ||
+                (['dropdown', 'radio', 'checkbox'].includes(q.type) && q.options.some(o => !o.title.trim()))))))} onClick={() => action(async () => {
             if (modal === 'edit') await saveEdit()
             else {
               await post('/api/whatsapp/lead-forms/create', { name, fields }); toast.success('Draft created'); setModal(null); reload()

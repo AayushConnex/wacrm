@@ -1,8 +1,13 @@
+import { createHash } from 'node:crypto'
 import { buildFlowJson, graphRequest, type LeadField } from './forms'
 
 type JsonObject = Record<string, unknown>
 const MAX_FLOW_BYTES = 1_000_000
 const object = (v: unknown): v is JsonObject => !!v && typeof v === 'object' && !Array.isArray(v)
+
+export function flowRevision(json: unknown): string {
+  return createHash('sha256').update(JSON.stringify(json)).digest('hex')
+}
 
 function canonical(v: unknown): string {
   if (Array.isArray(v)) return '[' + v.map(canonical).join(',') + ']'

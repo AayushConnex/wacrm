@@ -16,6 +16,9 @@ vi.mock('@/lib/whatsapp/leads/edit', async importOriginal => ({
 
 import { POST } from './route'
 import { buildFlowJson } from '@/lib/whatsapp/leads/forms'
+import { visualScreens } from '@/lib/whatsapp/leads/visual-editor'
+import { flowRevision } from '@/lib/whatsapp/leads/edit'
+import { builderForms } from '@/lib/whatsapp/leads/visual-builder'
 const context = { params: Promise.resolve({ id: '123' }) }
 const fields = [{ key: 'field_1', label: 'Name', type: 'text' as const, required: true }]
 const request = () => new Request('https://example.test', { method: 'POST', body: JSON.stringify({ name: 'Updated', fields }) })
@@ -66,5 +69,42 @@ describe('editing a lead form', () => {
     expect(response.status).toBe(400)
     expect(mocks.upload).not.toHaveBeenCalled()
     expect(mocks.graph).toHaveBeenCalledTimes(1)
+  })
+  it('saves visual changes to a copy while preserving custom navigation', async () => {
+    const original = { version: '7.0', screens: [{ id: 'START', title: 'Apply', layout: {
+      type: 'SingleColumnLayout', children: [
+        { type: 'TextBody', text: 'Welcome' },
+        { type: 'Footer', label: 'Next', 'on-click-action': { name: 'navigate', next: { name: 'END' } } },
+      ],
+    } }] }
+    mocks.read.mockResolvedValue(original)
+    const id = visualScreens(original)[0].items[0].text.id
+    const response = await POST(new Request('https://example.test', {
+      method: 'POST', body: JSON.stringify({ name: 'Updated', changes: { [id]: 'Hello' } }),
+    }), context)
+    expect(response.status).toBe(200)
+    const uploaded = mocks.upload.mock.calls[0][2]
+    expect(JSON.stringify(uploaded)).toContain('"text":"Hello"')
+    expect(JSON.stringify(uploaded)).toContain('"name":"navigate"')
+  })
+  it('rejects changes to navigation before creating a copy', async () => {
+    const response = await POST(new Request('https://example.test', {
+      method: 'POST', body: JSON.stringify({ name: 'Updated', changes: { '["screens",0,"id"]': 'OTHER' } }),
+    }), context)
+    expect(response.status).toBe(400)
+    expect(mocks.insert).not.toHaveBeenCalled()
+    expect(mocks.upload).not.toHaveBeenCalled()
+  })
+  it('saves builder changes and rejects stale form revisions', async () => {
+    const original = buildFlowJson(fields)
+    const form = builderForms(original)[0]
+    const builders = { [form.id]: [{ ...form.questions[0], label: 'Your name' }] }
+    const send = (revision: string) => POST(new Request('https://example.test', {
+      method: 'POST', body: JSON.stringify({ name: 'Updated', builders, revision }),
+    }), context)
+    expect((await send('stale')).status).toBe(409)
+    expect(mocks.insert).not.toHaveBeenCalled()
+    expect((await send(flowRevision(original))).status).toBe(200)
+    expect(JSON.stringify(mocks.upload.mock.calls[0][2])).toContain('Your name')
   })
 })
