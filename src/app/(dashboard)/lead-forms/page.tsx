@@ -12,7 +12,7 @@ import type { LeadField } from '@/lib/whatsapp/leads/forms'
 import { displayAnswer } from '@/lib/whatsapp/leads/response'
 
 type Data = { forms: LeadForm[]; leads: LeadRow[]; total: number; counts: { form_key: string; total: number }[] }
-type Modal = 'create' | 'send' | 'mapping' | 'detail' | null
+type Modal = 'create' | 'edit' | 'send' | 'mapping' | 'detail' | null
 const blank: Data = { forms: [], leads: [], total: 0, counts: [] }
 const field = (label = '', type: LeadField['type'] = 'text'): LeadField => ({ key: '', label, type, required: true })
 const selectClass = 'rounded-md border border-border bg-background px-3 py-2 text-sm'
@@ -21,7 +21,7 @@ const labelClass = 'flex flex-col gap-1.5 text-sm font-medium'
 async function post(path: string, data: unknown = {}) {
   const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) })
   const json = await res.json()
-  if (!res.ok) throw new Error(json.error || 'Request failed')
+  if (!res.ok) throw new Error((json.error || 'Request failed') + (json.flow_id ? ' (Flow ID ' + json.flow_id + ')' : ''))
   return json
 }
 
@@ -40,6 +40,9 @@ export default function LeadFormsPage() {
   const [lead, setLead] = useState<LeadRow | null>(null)
   const [name, setName] = useState('')
   const [fields, setFields] = useState<LeadField[]>([field('Full name'), field('Email', 'email'), field('Mobile number', 'phone')])
+  const [editStatus, setEditStatus] = useState('')
+  const [rawMode, setRawMode] = useState(false)
+  const [rawJson, setRawJson] = useState('')
   const [templates, setTemplates] = useState('')
   const [phone, setPhone] = useState('')
   const [message, setMessage] = useState('Please complete this form.')
@@ -77,7 +80,30 @@ export default function LeadFormsPage() {
     finally { setBusy(false) }
   }
   function openCreate() {
-    setName(''); setFields([field('Full name'), field('Email', 'email'), field('Mobile number', 'phone')]); setModal('create')
+    setRawMode(false); setName(''); setFields([field('Full name'), field('Email', 'email'), field('Mobile number', 'phone')]); setModal('create')
+  }
+  async function openEdit(form: LeadForm) {
+    const res = await fetch('/api/whatsapp/lead-forms/' + form.meta_flow_id, { cache: 'no-store' })
+    const json = await res.json()
+    if (!res.ok) throw new Error(json.error || 'Could not load form')
+    setSelected(form)
+    setEditStatus(json.status)
+    setName(json.status === 'PUBLISHED' ? (String(json.name).slice(0, 75) + ' copy') : String(json.name))
+    setRawMode(!Array.isArray(json.fields))
+    setRawJson(JSON.stringify(json.json, null, 2))
+    setFields(Array.isArray(json.fields) ? json.fields : [])
+    setModal('edit')
+  }
+  async function saveEdit() {
+    if (!selected) return
+    let definition: unknown
+    if (rawMode) {
+      try { definition = JSON.parse(rawJson) } catch { throw new Error('Enter valid JSON before saving.') }
+    }
+    const result = await post('/api/whatsapp/lead-forms/' + selected.meta_flow_id,
+      { name, ...(rawMode ? { json: definition } : { fields }) })
+    toast.success(result.cloned ? 'Editable draft copy created' : 'Draft saved')
+    setModal(null); reload()
   }
   function updateField(i: number, patch: Partial<LeadField>) {
     setFields(old => old.map((f, index) => index === i ? { ...f, ...patch } : f))
@@ -115,6 +141,8 @@ export default function LeadFormsPage() {
           <p className="text-sm text-muted-foreground">{count('meta:' + f.meta_flow_id)} submissions</p>
           <div className="flex flex-wrap gap-2">
             <Button size="sm" variant="outline" onClick={() => { setFilter('meta:' + f.meta_flow_id); setPage(0) }}>View leads</Button>
+            {admin && ['DRAFT', 'PUBLISHED'].includes(f.status) && <Button size="sm" variant="outline" disabled={busy}
+              onClick={() => action(() => openEdit(f))}>Edit</Button>}
             {admin && <Button size="sm" variant="outline" onClick={() => {
               setSelected(f); setTemplates((f.template_names || []).join(', ')); setModal('mapping')
             }}>Link templates</Button>}
@@ -166,9 +194,17 @@ export default function LeadFormsPage() {
 
     <Dialog open={modal !== null} onOpenChange={open => { if (!open && !busy) setModal(null) }}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
-        {modal === 'create' && <>
-          <DialogHeader><DialogTitle>Create WhatsApp lead form</DialogTitle><DialogDescription>Build a form with text, contact details and choices. It will be saved as a draft in Meta.</DialogDescription></DialogHeader>
+        {(modal === 'create' || modal === 'edit') && <>
+          <DialogHeader><DialogTitle>{modal === 'edit' ? 'Edit WhatsApp lead form' : 'Create WhatsApp lead form'}</DialogTitle>
+            <DialogDescription>{modal === 'edit' && editStatus === 'PUBLISHED'
+              ? 'Saving creates a new draft copy. The published form and its existing links stay unchanged. Publish the copy and update its links when ready.'
+              : rawMode && modal === 'edit' ? 'This form uses a custom layout. Edit its JSON carefully to preserve its structure.'
+              : 'Build a form with text, contact details and choices. Changes are saved as a draft in Meta.'}</DialogDescription></DialogHeader>
           <label className={labelClass}>Form name<Input value={name} maxLength={80} onChange={e => setName(e.target.value)} placeholder="Creator registration" /></label>
+          {modal === 'edit' && rawMode ? <label className={labelClass}>Flow JSON
+            <textarea className="min-h-64 w-full rounded-md border bg-background p-3 font-mono text-xs"
+              value={rawJson} onChange={e => setRawJson(e.target.value)} />
+          </label> : <>
           <div className="space-y-3">{fields.map((f, i) => <div key={i} className="space-y-2 rounded-md border p-3">
             <div className="flex justify-between"><span className="text-sm font-medium">Question {i + 1}</span>
               <button className="text-xs text-destructive" disabled={fields.length === 1} onClick={() => setFields(old => old.filter((_, n) => n !== i))}>Remove</button></div>
@@ -180,9 +216,13 @@ export default function LeadFormsPage() {
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.required} onChange={e => updateField(i, { required: e.target.checked })} />Required</label>
           </div>)}</div>
           <Button variant="outline" disabled={fields.length >= 10} onClick={() => setFields(old => [...old, field()])}>Add question</Button>
-          <DialogFooter><Button disabled={busy || !name.trim() || fields.some(f => !f.label.trim())} onClick={() => action(async () => {
-            await post('/api/whatsapp/lead-forms/create', { name, fields }); toast.success('Draft created'); setModal(null); reload()
-          })}>Create draft</Button></DialogFooter>
+          </>}
+          <DialogFooter><Button disabled={busy || !name.trim() || (!rawMode && fields.some(f => !f.label.trim()))} onClick={() => action(async () => {
+            if (modal === 'edit') await saveEdit()
+            else {
+              await post('/api/whatsapp/lead-forms/create', { name, fields }); toast.success('Draft created'); setModal(null); reload()
+            }
+          })}>{modal === 'edit' ? (editStatus === 'PUBLISHED' ? 'Save draft copy' : 'Save draft') : 'Create draft'}</Button></DialogFooter>
         </>}
         {modal === 'mapping' && selected && <>
           <DialogHeader><DialogTitle>Link templates to {selected.name}</DialogTitle><DialogDescription>Enter the exact Meta message template names that open this form, separated by commas. Existing unmatched responses for those templates will be linked.</DialogDescription></DialogHeader>
