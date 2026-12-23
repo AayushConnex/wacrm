@@ -1,8 +1,10 @@
 import { requireRole, toErrorResponse } from '@/lib/auth/account'
 import { loadWabaCredentials } from '@/lib/whatsapp/template-route-helpers'
 import { graphRequest, validateForm } from '@/lib/whatsapp/leads/forms'
-import { fieldsFromFlow, readFlowJson, uploadFlowJson, validFlowJson } from '@/lib/whatsapp/leads/edit'
+import { fieldsFromFlow, flowRevision, readFlowJson, uploadFlowJson, validFlowJson } from '@/lib/whatsapp/leads/edit'
 import { applyEditableFields, editableFields } from '@/lib/whatsapp/leads/edit-fields'
+import { applyVisualChanges, visualScreens } from '@/lib/whatsapp/leads/visual-editor'
+import { applyBuilderEdits, builderForms } from '@/lib/whatsapp/leads/visual-builder'
 
 type Context = { params: Promise<{ id: string }> }
 
@@ -33,7 +35,8 @@ export async function GET(_request: Request, context: Context) {
     if (!['DRAFT', 'PUBLISHED'].includes(String(ctx.remote.status)))
       return Response.json({ error: 'Only draft and published forms can be edited.' }, { status: 400 })
     const json = await readFlowJson(ctx.id, ctx.creds.accessToken)
-    return Response.json({ name: ctx.remote.name, status: ctx.remote.status, fields: editableFields(json), json })
+    return Response.json({ name: ctx.remote.name, status: ctx.remote.status, fields: editableFields(json),
+      visual: visualScreens(json), builders: builderForms(json), revision: flowRevision(json) })
   } catch (err) { return failure(err) }
 }
 
@@ -50,7 +53,29 @@ export async function POST(request: Request, context: Context) {
     const name = body.name.trim()
     let json: Record<string, unknown>
     let fields
-    if (body.json !== undefined) {
+    if (body.builders !== undefined) {
+      const original = await readFlowJson(ctx.id, ctx.creds.accessToken)
+      if (body.revision !== flowRevision(original))
+        return Response.json({ error: 'This form changed while you were editing. Reopen it and try again.' }, { status: 409 })
+      try {
+        const updated = applyBuilderEdits(applyVisualChanges(original, body.changes ?? {}), body.builders)
+        if (!validFlowJson(updated)) throw new Error('Invalid form definition.')
+        json = updated
+      } catch (err) {
+        return Response.json({ error: err instanceof Error ? err.message : 'Invalid form changes.' }, { status: 400 })
+      }
+      fields = editableFields(json) ?? []
+    } else if (body.changes !== undefined) {
+      const original = await readFlowJson(ctx.id, ctx.creds.accessToken)
+      try {
+        const updated = applyVisualChanges(original, body.changes)
+        if (!validFlowJson(updated)) throw new Error('Invalid form definition.')
+        json = updated
+      } catch (err) {
+        return Response.json({ error: err instanceof Error ? err.message : 'Invalid form changes.' }, { status: 400 })
+      }
+      fields = editableFields(json) ?? []
+    } else if (body.json !== undefined) {
       if (!validFlowJson(body.json)) return Response.json({ error: 'Invalid flow JSON.' }, { status: 400 })
       json = body.json
       fields = fieldsFromFlow(json) ?? []
@@ -58,7 +83,7 @@ export async function POST(request: Request, context: Context) {
       const parsed = validateForm({ name, fields: body.fields })
       if (!parsed.ok) return Response.json({ error: parsed.error }, { status: 400 })
       const original = await readFlowJson(ctx.id, ctx.creds.accessToken)
-      if (!editableFields(original)) return Response.json({ error: 'This form requires the JSON editor. Reload it and try again.' }, { status: 400 })
+      if (!editableFields(original)) return Response.json({ error: 'This form has changed. Reopen the editor and try again.' }, { status: 400 })
       fields = parsed.fields.map((f, i) => ({ ...f, key: typeof body.fields[i]?.key === 'string' ? body.fields[i].key : '' }))
       const updated = applyEditableFields(original, fields)
       if (!validFlowJson(updated)) return Response.json({ error: 'Invalid form definition.' }, { status: 400 })
